@@ -1,6 +1,8 @@
 import { useState, useCallback, useRef } from 'react';
 import { Upload, X, CheckCircle, AlertCircle, FileIcon, Loader2, Copy, Check } from 'lucide-react';
 import { getConfig } from '../types/config';
+import { copyText } from '../lib/clipboard';
+import { createId } from '../lib/id';
 
 interface UploadedFile {
   id: string;
@@ -33,7 +35,7 @@ function CopyButton({ text, label, className = '' }: CopyButtonProps) {
   const handleCopy = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    await navigator.clipboard.writeText(text);
+    if (!(await copyText(text))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -50,6 +52,14 @@ function CopyButton({ text, label, className = '' }: CopyButtonProps) {
         <Copy className="w-3 h-3" aria-hidden="true" />
       )}
     </button>
+  );
+}
+
+/** Percent-encode a file name for use as one URL path segment. */
+export function encodeFileName(name: string): string {
+  return encodeURIComponent(name).replaceAll(
+    /[!'()*]/g,
+    (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()
   );
 }
 
@@ -83,7 +93,7 @@ function createFileUploader(
 
     xhr.onerror = () => reject(new Error('Upload failed'));
 
-    xhr.open('PUT', './' + file.name, true);
+    xhr.open('PUT', './' + encodeFileName(file.name), true);
     xhr.send(file);
   });
 }
@@ -208,7 +218,7 @@ export function UploadZone() {
 
   const uploadFile = useCallback(
     async (file: File) => {
-      const id = crypto.randomUUID();
+      const id = createId();
       const uploadedFile: UploadedFile = {
         id,
         name: file.name,

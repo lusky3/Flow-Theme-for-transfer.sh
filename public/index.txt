@@ -1,0 +1,60 @@
+{{.Hostname}}: Easy file sharing from the command line
+===
+
+Upload:
+$ curl --upload-file ./hello.txt {{.WebAddress}}hello.txt
+
+Download:
+$ curl {{.WebAddress}}{{.SampleToken}}/hello.txt -o hello.txt
+
+Upload several files and download them as one archive:
+$ curl {{.WebAddress}}({{.SampleToken}}/hello.txt,{{.SampleToken2}}/world.txt).zip -o files.zip
+
+Encrypt with gpg & upload:
+$ cat /tmp/hello.txt | gpg -ac -o- | curl -X PUT --upload-file "-" {{.WebAddress}}test.txt
+
+Download & decrypt with gpg:
+$ curl {{.WebAddress}}{{.SampleToken}}/test.txt | gpg -o- > /tmp/hello.txt
+
+Encrypt with openssl & upload:
+$ cat /tmp/hello.txt | openssl aes-256-cbc -pbkdf2 -e | curl -X PUT --upload-file "-" {{.WebAddress}}test.txt
+
+Download & decrypt with openssl:
+$ curl {{.WebAddress}}{{.SampleToken}}/test.txt | openssl aes-256-cbc -pbkdf2 -d > /tmp/hello.txt
+
+Pipe a log and transfer it:
+$ cat /var/log/syslog | grep pound | curl --upload-file - {{.WebAddress}}pound.log
+
+Delete a file (the deletion URL is returned in the X-Url-Delete header):
+$ curl -X DELETE {{.WebAddress}}{{.SampleToken}}/hello.txt/<deletion-token>
+
+Limit downloads or days:
+$ curl --upload-file ./hello.txt {{.WebAddress}}hello.txt -H "Max-Downloads: 1" -H "Max-Days: 5"
+
+Add this shell function to .bashrc or .zshrc (or equivalent):
+===
+transfer() {
+  if [ $# -eq 0 ]; then
+    echo "Usage: transfer <file|directory> | ... | transfer <file_name>" >&2
+    return 1
+  fi
+  if tty -s; then
+    file="$1"
+    file_name=$(basename "$file")
+    if [ ! -e "$file" ]; then
+      echo "$file: No such file or directory" >&2
+      return 1
+    fi
+    if [ -d "$file" ]; then
+      file_name="$file_name.zip"
+      (cd "$file" && zip -r -q - .) | curl --progress-bar --upload-file "-" "{{.WebAddress}}$file_name" | tee /dev/null
+    else
+      cat "$file" | curl --progress-bar --upload-file "-" "{{.WebAddress}}$file_name" | tee /dev/null
+    fi
+  else
+    file_name=$1
+    curl --progress-bar --upload-file "-" "{{.WebAddress}}$file_name" | tee /dev/null
+  fi
+}
+===
+$ transfer test.txt

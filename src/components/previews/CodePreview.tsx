@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Highlight, themes } from 'prism-react-renderer';
 import { Copy, Check } from 'lucide-react';
 import { useFetchContent } from '../../hooks/useFetchContent';
+import { copyText } from '../../lib/clipboard';
 import { PreviewLoading, PreviewError } from './PreviewContainer';
 
 interface CodePreviewProps {
@@ -47,6 +48,8 @@ function getLanguage(filename: string): string {
     yml: 'yaml',
     toml: 'toml',
     md: 'markdown',
+    txt: 'text',
+    log: 'text',
     dockerfile: 'docker',
     makefile: 'makefile',
   };
@@ -61,7 +64,7 @@ export function CodePreview({ url, filename }: CodePreviewProps) {
 
   const handleCopy = async () => {
     if (!code) return;
-    await navigator.clipboard.writeText(code);
+    if (!(await copyText(code))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

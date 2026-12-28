@@ -55,6 +55,9 @@ npm run build
 
 # Preview production build
 npm run preview
+
+# End-to-end test against a real transfer.sh binary (needs `npx playwright install chromium`)
+npm run build && TRANSFERSH_BIN=/path/to/transfersh npm run test:e2e
 ```
 
 ## Testing with Docker
@@ -96,14 +99,19 @@ services:
 
 ### Option 2: Embed in Go binary
 
-Build the frontend and generate Go bindata:
+transfer.sh imports this theme as the Go module `github.com/dutchcoders/transfer.sh-web`
+(its `go.mod` declares that path), and the theme's `bindata.go` embeds `dist/` with
+`go:embed`. Build the frontend, then point your transfer.sh checkout at this directory:
 
 ```bash
-npm run build
-go generate .
+npm run build                      # creates dist/, which bindata.go embeds
+cd /path/to/transfer.sh            # a checkout of dutchcoders/transfer.sh
+go mod edit -replace github.com/dutchcoders/transfer.sh-web=/path/to/Flow-Theme-for-transfer.sh
+go build -o transfersh .
+./transfersh --provider local --basedir /uploads   # no --web-path needed
 ```
 
-This creates `bindata_gen.go` which embeds the dist files into the Go binary.
+There is no `go generate` step. `dist/` must exist when you run `go build`.
 
 ## Go Template Variables
 

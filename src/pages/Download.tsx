@@ -10,6 +10,13 @@ import { MarkdownPreview } from '../components/previews/MarkdownPreview';
 import { GenericPreview } from '../components/previews/GenericPreview';
 import { getConfig, type DownloadConfig } from '../types/config';
 import { useTheme } from '../hooks/useTheme';
+import { copyText } from '../lib/clipboard';
+import {
+  resolvePreviewKind,
+  resolveDownloadUrl,
+  isTextKind,
+  MAX_TEXT_PREVIEW_BYTES,
+} from '../lib/preview';
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 Bytes';
@@ -22,6 +29,8 @@ function formatBytes(bytes: number): string {
 export function DownloadPage() {
   useTheme();
   const config = getConfig<DownloadConfig>();
+  const downloadUrl = resolveDownloadUrl(config);
+  const absoluteUrl = new URL(downloadUrl, globalThis.location.href).href;
   const [copied, setCopied] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionToken, setDeletionToken] = useState('');
@@ -30,7 +39,7 @@ export function DownloadPage() {
   );
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(config.downloadUrl);
+    if (!(await copyText(absoluteUrl))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -40,7 +49,7 @@ export function DownloadPage() {
 
     setDeleteStatus('loading');
     try {
-      const response = await fetch(`${config.downloadUrl}/${deletionToken}`, {
+      const response = await fetch(`${downloadUrl}/${deletionToken}`, {
         method: 'DELETE',
       });
 
@@ -55,20 +64,32 @@ export function DownloadPage() {
   };
 
   const renderPreview = () => {
-    const previewComponents = {
-      image: <ImagePreview url={config.downloadUrl} filename={config.filename} />,
-      video: <VideoPreview url={config.downloadUrl} contentType={config.contentType} />,
-      audio: <AudioPreview url={config.downloadUrl} filename={config.filename} />,
-      code: <CodePreview url={config.downloadUrl} filename={config.filename} />,
-      markdown: <MarkdownPreview url={config.downloadUrl} />,
-      sandbox: <GenericPreview filename={config.filename} contentType={config.contentType} />,
-    };
+    const kind = resolvePreviewKind(config);
+    const size = Number.parseInt(config.contentLength, 10);
 
-    return (
-      previewComponents[config.previewType as keyof typeof previewComponents] || (
-        <GenericPreview filename={config.filename} contentType={config.contentType} />
-      )
-    );
+    if (isTextKind(kind) && size > MAX_TEXT_PREVIEW_BYTES) {
+      return (
+        <output className="bg-gray-100 dark:bg-gray-900 rounded-lg p-8 text-center text-gray-600 dark:text-gray-400">
+          This file is too large to preview ({formatBytes(size)}, limit{' '}
+          {formatBytes(MAX_TEXT_PREVIEW_BYTES)}). Use the Download button to get it.
+        </output>
+      );
+    }
+
+    switch (kind) {
+      case 'image':
+        return <ImagePreview url={downloadUrl} filename={config.filename} />;
+      case 'video':
+        return <VideoPreview url={downloadUrl} contentType={config.contentType} />;
+      case 'audio':
+        return <AudioPreview url={downloadUrl} filename={config.filename} />;
+      case 'code':
+        return <CodePreview url={downloadUrl} filename={config.filename} />;
+      case 'markdown':
+        return <MarkdownPreview url={downloadUrl} />;
+      default:
+        return <GenericPreview filename={config.filename} contentType={config.contentType} />;
+    }
   };
 
   const renderDeleteModalContent = () => {
@@ -137,7 +158,7 @@ export function DownloadPage() {
 
           {/* Actions */}
           <div className="flex flex-wrap gap-3">
-            <a href={config.downloadUrl} download={config.filename} className="btn btn-primary">
+            <a href={downloadUrl} download={config.filename} className="btn btn-primary">
               <Download className="w-4 h-4" />
               Download
             </a>

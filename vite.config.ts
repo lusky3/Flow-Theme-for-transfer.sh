@@ -2,11 +2,41 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'node:path';
+import type { Plugin } from 'vite';
+
+// transfer.sh picks a template by content type: download.image.html,
+// download.video.html, download.audio.html, download.markdown.html,
+// download.sandbox.html, or download.html. The page chooses its preview
+// client-side, so every name gets the same HTML as download.html.
+const SERVER_DOWNLOAD_TEMPLATES = ['image', 'video', 'audio', 'markdown', 'sandbox'];
+
+function transferShTemplates(): Plugin {
+  return {
+    name: 'transfer-sh-templates',
+    enforce: 'post',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const source = Object.hasOwn(bundle, 'download.html') ? bundle['download.html'] : undefined;
+        if (source?.type !== 'asset') {
+          throw new Error('download.html was not emitted; cannot create transfer.sh templates');
+        }
+        for (const name of SERVER_DOWNLOAD_TEMPLATES) {
+          this.emitFile({
+            type: 'asset',
+            fileName: `download.${name}.html`,
+            source: source.source,
+          });
+        }
+      },
+    },
+  };
+}
 
 const __dirname = import.meta.dirname;
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), transferShTemplates()],
   root: 'src',
   publicDir: '../public',
   resolve: {
@@ -23,12 +53,6 @@ export default defineConfig({
         main: resolve(__dirname, 'src/index.html'),
         'main-demo': resolve(__dirname, 'src/index.demo.html'),
         download: resolve(__dirname, 'src/download.html'),
-        'download-image': resolve(__dirname, 'src/download-image.html'),
-        'download-video': resolve(__dirname, 'src/download-video.html'),
-        'download-audio': resolve(__dirname, 'src/download-audio.html'),
-        'download-markdown': resolve(__dirname, 'src/download-markdown.html'),
-        'download-code': resolve(__dirname, 'src/download-code.html'),
-        'download-sandbox': resolve(__dirname, 'src/download.sandbox.html'),
         'download-image-demo': resolve(__dirname, 'src/download-image.demo.html'),
         'download-code-demo': resolve(__dirname, 'src/download-code.demo.html'),
         'download-markdown-demo': resolve(__dirname, 'src/download-markdown.demo.html'),

@@ -1,5 +1,6 @@
 import { Copy, Check } from 'lucide-react';
 import { useState } from 'react';
+import { copyText } from '../lib/clipboard';
 
 interface TerminalProps {
   readonly children: React.ReactNode;
@@ -45,7 +46,7 @@ export function CopyableCode({ code, className = '' }: CopyableCodeProps) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(code);
+    if (!(await copyText(code))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
