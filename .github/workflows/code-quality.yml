@@ -92,36 +92,33 @@ jobs:
   sonarqube:
     name: SonarQube Analysis
     runs-on: ubuntu-latest
-    if: github.actor != 'dependabot[bot]'
+    # Fork pull requests get no OIDC token, so this cannot pass for them.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: read
+      id-token: write # Exchanged for a short-lived SonarQube Cloud token
     steps:
-      - name: Check for SonarQube token
-        id: check-sonar
-        run: |
-          if [ -z "${{ secrets.SONAR_TOKEN }}" ]; then
-            echo "skip=true" >> $GITHUB_OUTPUT
-          fi
-
       - uses: actions/checkout@v7
-        if: steps.check-sonar.outputs.skip != 'true'
         with:
           fetch-depth: 0
 
       - uses: actions/setup-node@v7
-        if: steps.check-sonar.outputs.skip != 'true'
         with:
           node-version: 24
           cache: 'npm'
 
       - name: Install dependencies
-        if: steps.check-sonar.outputs.skip != 'true'
         run: npm ci --ignore-scripts
 
       - name: Run tests with coverage
-        if: steps.check-sonar.outputs.skip != 'true'
         run: npm run test:ci
 
+      - name: Authenticate to SonarQube Cloud (OIDC)
+        # The pinned commit SHA is mistaken for an API key.
+        # nosemgrep: generic.secrets.security.detected-sonarqube-docs-api-key.detected-sonarqube-docs-api-key
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+
       - name: SonarQube Scan
-        if: steps.check-sonar.outputs.skip != 'true'
         uses: SonarSource/sonarqube-scan-action@v9
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
