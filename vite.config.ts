@@ -1,7 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { codecovRollupPlugin } from '@codecov/rollup-plugin';
 import { resolve } from 'node:path';
 
 const __dirname = import.meta.dirname;
@@ -46,13 +45,6 @@ export default defineConfig({
         chunkFileNames: 'scripts/[name]-[hash].js',
         entryFileNames: 'scripts/[name]-[hash].js',
       },
-      plugins: [
-        codecovRollupPlugin({
-          enableBundleAnalysis: process.env.CODECOV_TOKEN !== undefined,
-          bundleName: 'transfer.sh-web',
-          uploadToken: process.env.CODECOV_TOKEN,
-        }),
-      ],
     },
   },
 });
