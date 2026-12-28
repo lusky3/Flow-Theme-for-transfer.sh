@@ -1,3 +1,3 @@
-module github.com/lusky3/transfer.sh-web
+module github.com/dutchcoders/transfer.sh-web
 
 go 1.25.5

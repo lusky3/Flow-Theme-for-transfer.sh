@@ -130,6 +130,11 @@ describe('DownloadPage', () => {
   });
 
   it('renders generic preview for unknown type', () => {
+    window.__CONFIG__ = {
+      ...window.__CONFIG__,
+      filename: 'blob.bin',
+      contentType: 'application/octet-stream',
+    } as DownloadConfig;
     render(<DownloadPage />);
     expect(screen.getByText('Preview not available for this file type')).toBeInTheDocument();
   });
@@ -265,8 +270,8 @@ describe('DownloadPage', () => {
     const modalDeleteButton = deleteButtons.find((btn) => btn.classList.contains('bg-red-600'))!;
     fireEvent.click(modalDeleteButton);
 
-    // Fetch should not be called
-    expect(fetchSpy).not.toHaveBeenCalled();
+    // No DELETE request may be sent (the text preview fetches the file with GET)
+    expect(fetchSpy.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
   });
 
   it('shows loading state during delete', async () => {
@@ -313,11 +318,23 @@ describe('DownloadPage', () => {
     window.__CONFIG__ = {
       ...window.__CONFIG__,
       previewType: 'sandbox',
-      filename: 'data.csv',
-      contentType: 'text/csv',
+      filename: 'data.bin',
+      contentType: 'application/octet-stream',
     } as DownloadConfig;
 
     render(<DownloadPage />);
     expect(screen.getByText('Preview not available for this file type')).toBeInTheDocument();
+  });
+
+  it('shows a message instead of fetching a very large text file', () => {
+    const fetchSpy = vi.spyOn(global, 'fetch');
+    window.__CONFIG__ = {
+      ...window.__CONFIG__,
+      contentLength: String(5 * 1024 * 1024),
+    } as DownloadConfig;
+
+    render(<DownloadPage />);
+    expect(screen.getByText(/too large to preview/)).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

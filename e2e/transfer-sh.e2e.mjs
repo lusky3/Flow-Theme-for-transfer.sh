@@ -1,0 +1,293 @@
+// End-to-end tests: the built theme (dist/) served by a real transfer.sh
+// binary and driven by Chromium. Run with: npm run test:e2e
+import { after, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { PORT, lanAddress, putFile, startServer } from './helpers.mjs';
+
+const LAN = lanAddress();
+const BASE = `http://${LAN}:${PORT}`;
+const LOCAL = `http://127.0.0.1:${PORT}`;
+const HTML = { Accept: 'text/html' };
+
+// 1x1 transparent PNG
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAHB3xgQAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+let server;
+let browser;
+
+before(async () => {
+  assert.ok(LAN, 'no non-loopback IPv4 address found; the plain-http test needs one');
+  server = await startServer();
+  browser = await chromium.launch({ channel: process.env.E2E_CHROMIUM_CHANNEL || undefined });
+});
+
+after(async () => {
+  await browser?.close();
+  server?.stop();
+});
+
+async function newPage(origin = BASE) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.errors = errors;
+  page.origin = origin;
+  return page;
+}
+
+async function uploadViaUi(page, files) {
+  await page.goto(`${page.origin}/`);
+  await page.locator('input[type=file]').setInputFiles(files);
+  for (const f of files) {
+    await page.getByRole('link', { name: f.name, exact: true }).waitFor({ timeout: 15000 });
+  }
+  const list = page.getByRole('list', { name: 'Uploaded files' });
+  const links = [];
+  for (const f of files)
+    links.push(await list.getByRole('link', { name: f.name, exact: true }).getAttribute('href'));
+  return links;
+}
+
+const mem = (name, text, mimeType = 'text/plain') => ({
+  name,
+  mimeType,
+  buffer: Buffer.isBuffer(text) ? text : Buffer.from(text),
+});
+
+describe('home page', () => {
+  test('curl gets the plain-text home page, robots.txt still works', async () => {
+    const res = await fetch(`${BASE}/`, { headers: { 'User-Agent': 'curl/8.0', Accept: '*/*' } });
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.match(text, /Easy file sharing from the command line/);
+    assert.ok(text.includes(`curl --upload-file ./hello.txt ${BASE}/hello.txt`), text);
+    assert.ok(!text.includes('{{'), 'template fields must be filled in');
+    const robots = await fetch(`${BASE}/robots.txt`);
+    assert.equal(robots.status, 200);
+    assert.match(await robots.text(), /User-agent/);
+  });
+
+  test('browser gets the themed home page over plain http', async () => {
+    const page = await newPage();
+    await page.goto(`${BASE}/`);
+    await page.getByRole('heading', { level: 1 }).waitFor();
+    assert.equal(await page.evaluate(() => globalThis.isSecureContext), false);
+    assert.equal(await page.evaluate(() => typeof crypto.randomUUID), 'undefined');
+    assert.deepEqual(page.errors, []);
+  });
+});
+
+describe('upload, copy, download, delete (plain http, not a secure context)', () => {
+  test('full round trip', async () => {
+    const page = await newPage();
+    const [href] = await uploadViaUi(page, [mem('hello.txt', 'hello world\n')]);
+    assert.ok(href.startsWith(BASE + '/'), href);
+
+    // copy buttons work without navigator.clipboard
+    assert.equal(await page.evaluate(() => typeof navigator.clipboard), 'undefined');
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await page.getByRole('button', { name: 'Copied!' }).waitFor();
+
+    const token = await page.locator('code').first().innerText();
+    assert.match(token, /\S{8,}/);
+
+    // download
+    const body = await (await fetch(href)).text();
+    assert.equal(body, 'hello world\n');
+
+    // download page: copy + delete through the UI
+    await page.goto(href, { waitUntil: 'load' });
+    await page.getByRole('heading', { name: 'hello.txt' }).waitFor();
+    await page.getByRole('button', { name: 'Copy Link' }).click();
+    await page.getByRole('button', { name: 'Copied!' }).waitFor();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByPlaceholder('Deletion token').fill(token);
+    await page.getByRole('button', { name: 'Delete', exact: true }).last().click();
+    await page.getByText('File deleted successfully').waitFor();
+    assert.equal((await fetch(href)).status, 404);
+    assert.deepEqual(page.errors, []);
+  });
+
+  test('a rejected clipboard write does not raise an unhandled error', async () => {
+    const page = await newPage(LOCAL);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => Promise.reject(new Error('NotAllowedError')) },
+        configurable: true,
+      });
+    });
+    await uploadViaUi(page, [mem('clip.txt', 'x')]);
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await page.waitForTimeout(300);
+    assert.deepEqual(page.errors, []);
+  });
+
+  test('ZIP and TAR.GZ download of several files', async () => {
+    const page = await newPage();
+    await uploadViaUi(page, [mem('one.txt', 'first'), mem('two.txt', 'second')]);
+    const zip = await page.getByRole('link', { name: 'Download all as ZIP' }).getAttribute('href');
+    const res = await fetch(zip);
+    assert.equal(res.status, 200);
+    const buf = Buffer.from(await res.arrayBuffer());
+    assert.equal(buf.subarray(0, 2).toString(), 'PK');
+    assert.ok(buf.includes('one.txt') && buf.includes('two.txt'));
+    const tgz = await page
+      .getByRole('link', { name: 'Download all as TAR.GZ' })
+      .getAttribute('href');
+    const r2 = await fetch(tgz);
+    assert.equal(r2.status, 200);
+    assert.deepEqual([...Buffer.from(await r2.arrayBuffer()).subarray(0, 2)], [0x1f, 0x8b]);
+  });
+});
+
+describe('previews (each server template, client-side choice)', () => {
+  async function previewPage(name, body, type) {
+    const { url } = await putFile(BASE, name, body, type);
+    const res = await fetch(url, { headers: HTML });
+    assert.equal(res.status, 200, `${name}: preview page returned ${res.status}`);
+    const page = await newPage();
+    await page.goto(url);
+    await page.getByRole('heading', { name }).waitFor();
+    return page;
+  }
+
+  test('image', async () => {
+    const page = await previewPage('pic.png', PNG, 'image/png');
+    await page.locator('main img').waitFor();
+  });
+
+  test('video', async () => {
+    const page = await previewPage('clip.mp4', Buffer.alloc(64), 'video/mp4');
+    await page.locator('main video').waitFor({ state: 'attached' });
+  });
+
+  test('audio', async () => {
+    const page = await previewPage('song.mp3', Buffer.alloc(64), 'audio/mpeg');
+    await page.locator('main audio').waitFor({ state: 'attached' });
+  });
+
+  test('markdown is rendered', async () => {
+    const page = await previewPage(
+      'notes.md',
+      '# Big title\n\nsome **bold** text\n',
+      'text/markdown'
+    );
+    await page.locator('article h1', { hasText: 'Big title' }).waitFor();
+    await page.locator('article strong', { hasText: 'bold' }).waitFor();
+  });
+
+  test('plain text is shown as text', async () => {
+    const page = await previewPage('plain.txt', 'just some words\n', 'text/plain');
+    await page.getByText('just some words').waitFor();
+    assert.equal(await page.locator('article').count(), 0);
+  });
+
+  test('code (python, served as a sandbox-template text type) is highlighted', async () => {
+    const page = await previewPage('script.py', 'def f():\n    return 1\n', 'text/x-python');
+    await page.getByText('return').first().waitFor();
+    assert.ok((await page.locator('pre span[style]').count()) > 3, 'expected highlighted tokens');
+  });
+
+  test('JSON (served by the generic template) is shown as code', async () => {
+    const page = await previewPage('data.json', '{"answer": 42}', 'application/json');
+    await page.getByText('answer').first().waitFor();
+    assert.ok((await page.locator('pre').count()) > 0);
+  });
+
+  test('uploaded HTML is shown as source and never rendered', async () => {
+    const src = '<h1 id="pwn">rendered?</h1><script>document.title="pwned";alert(1)</script>';
+    const { url } = await putFile(BASE, 'page.html', src, 'text/html');
+    const page = await newPage();
+    let dialog = false;
+    page.on('dialog', (d) => {
+      dialog = true;
+      d.dismiss();
+    });
+    await page.goto(url);
+    await page.getByText('rendered?').first().waitFor();
+    assert.equal(await page.locator('#pwn').count(), 0, 'HTML must not be rendered');
+    assert.equal(dialog, false);
+    assert.notEqual(await page.title(), 'pwned');
+    assert.ok((await page.locator('pre').innerText()).includes('<h1 id="pwn">'));
+  });
+
+  test('unknown binary types get the generic card', async () => {
+    const page = await previewPage('blob.bin', Buffer.alloc(32, 1), 'application/octet-stream');
+    await page.getByText('Preview not available').waitFor();
+  });
+
+  test('large text files are not fetched and show a clear message', async () => {
+    const big = Buffer.alloc(2 * 1024 * 1024, 'a');
+    const { url } = await putFile(BASE, 'big.txt', big, 'text/plain');
+    const page = await newPage();
+    const fetched = [];
+    page.on('request', (r) => fetched.push(r.url()));
+    await page.goto(url);
+    await page.getByText(/too large to preview/).waitFor();
+    assert.ok(!fetched.some((u) => u === url && u !== page.url()), 'raw file must not be fetched');
+    assert.equal(fetched.filter((u) => u.endsWith('/big.txt')).length, 1, 'only the page itself');
+  });
+});
+
+describe('special characters in file names', () => {
+  const names = [
+    'a#b.txt',
+    '100% q?.txt',
+    'a,b.txt',
+    'with space.txt',
+    'données été.txt',
+    '日本語.txt',
+    'par(en).txt',
+  ];
+
+  for (const name of names) {
+    test(`upload, link, download, delete: ${name}`, async () => {
+      const page = await newPage();
+      const content = `content of ${name}`;
+      const [href] = await uploadViaUi(page, [mem(name, content)]);
+      const token = await page.locator('code').first().innerText();
+      const shown = decodeURIComponent(new URL(href).pathname.split('/').pop());
+      assert.equal(shown, name, `stored name differs: ${href}`);
+      assert.equal(await (await fetch(href)).text(), content);
+
+      // transfer.sh itself answers 500 on the preview page for names containing
+      // '%' (nil URL in previewHandler), so the page is only checked for other names.
+      if (!name.includes('%')) {
+        await page.goto(href);
+        await page.getByRole('heading', { name, exact: true }).waitFor();
+        await page.getByText(content).waitFor();
+      }
+
+      const del = await fetch(`${href}/${token}`, { method: 'DELETE' });
+      assert.equal(del.status, 200, 'delete failed');
+      assert.equal((await fetch(href)).status, 404);
+    });
+  }
+
+  test('ZIP and TAR.GZ links for special names', async () => {
+    const page = await newPage();
+    await uploadViaUi(page, [
+      mem('a#b.txt', 'one'),
+      // A comma cannot be zipped: the server splits the list on commas after
+      // decoding it (server limitation, see the PR description).
+      mem('s p.txt', 'two'),
+      mem('100% q?.txt', 'three'),
+    ]);
+    const zip = await page.getByRole('link', { name: 'Download all as ZIP' }).getAttribute('href');
+    const res = await fetch(zip);
+    assert.equal(res.status, 200, zip);
+    const buf = Buffer.from(await res.arrayBuffer());
+    assert.equal(buf.subarray(0, 2).toString(), 'PK');
+    for (const n of ['a#b.txt', '100% q?.txt', 's p.txt'])
+      assert.ok(buf.includes(n), `${n} missing in zip`);
+    const tgz = await page
+      .getByRole('link', { name: 'Download all as TAR.GZ' })
+      .getAttribute('href');
+    assert.equal((await fetch(tgz)).status, 200, tgz);
+  });
+});

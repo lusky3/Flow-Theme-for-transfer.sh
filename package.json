@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:ci": "vitest run --coverage --reporter=junit --outputFile=test-results.xml",
+    "test:e2e": "node --test --test-timeout=60000 e2e/transfer-sh.e2e.mjs",
     "test:pages": "cd docs && npm test",
     "lint": "oxlint src/",
     "lint:fix": "oxlint src/ --fix",

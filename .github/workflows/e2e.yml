@@ -1,0 +1,102 @@
+name: E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+env:
+  TRANSFERSH_VERSION: v1.7.0
+  # SHA-256 of transfersh-v1.7.0-linux-amd64 (matches the release's .sha256sum file)
+  TRANSFERSH_SHA256: b92edea5d03abd804e580cb37c12b106519338933c30eb9cdd2914302c129274
+
+jobs:
+  e2e:
+    name: Real transfer.sh server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build theme
+        run: npm run build
+
+      - name: Download transfer.sh ${{ env.TRANSFERSH_VERSION }} (checksum verified)
+        run: |
+          mkdir -p "$RUNNER_TEMP/transfersh"
+          curl -fsSL -o "$RUNNER_TEMP/transfersh/transfersh" \
+            "https://github.com/dutchcoders/transfer.sh/releases/download/${TRANSFERSH_VERSION}/transfersh-${TRANSFERSH_VERSION}-linux-amd64"
+          echo "${TRANSFERSH_SHA256}  $RUNNER_TEMP/transfersh/transfersh" | sha256sum --check -
+          chmod +x "$RUNNER_TEMP/transfersh/transfersh"
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run E2E tests
+        env:
+          TRANSFERSH_BIN: ${{ runner.temp }}/transfersh/transfersh
+        run: npm run test:e2e
+
+  embedded:
+    name: Go embed (transfer.sh built with the theme compiled in)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: theme
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: theme/package-lock.json
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.25.5'
+          cache: false
+
+      - name: Build theme
+        working-directory: theme
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Go tests for the embed package
+        working-directory: theme
+        run: go vet ./... && go test ./...
+
+      - name: Build transfer.sh with the embedded theme
+        run: |
+          git clone --depth 1 --branch "${TRANSFERSH_VERSION}" https://github.com/dutchcoders/transfer.sh.git transfer.sh
+          cd transfer.sh
+          go mod edit -replace "github.com/dutchcoders/transfer.sh-web=$GITHUB_WORKSPACE/theme"
+          GOFLAGS=-mod=mod go build -o "$RUNNER_TEMP/transfersh-embedded" .
+
+      - name: Serve the embedded theme (no --web-path)
+        run: |
+          "$RUNNER_TEMP/transfersh-embedded" --provider local --basedir "$RUNNER_TEMP/data" \
+            --temp-path "$RUNNER_TEMP" --listener 127.0.0.1:18081 &
+          sleep 3
+          curl -fsS http://127.0.0.1:18081/ | grep -q "Easy file sharing from the command line"
+          curl -fsS -H 'Accept: text/html' http://127.0.0.1:18081/ | grep -q "/scripts/"
+          url=$(echo hello | curl -fsS --upload-file - http://127.0.0.1:18081/hello.md)
+          curl -fsS -H 'Accept: text/html' "$url" | grep -q "__CONFIG__"
+          js=$(curl -fsS -H 'Accept: text/html' http://127.0.0.1:18081/ | grep -o '/scripts/[^"]*\.js' | head -1)
+          curl -fsS -o /dev/null "http://127.0.0.1:18081$js"
