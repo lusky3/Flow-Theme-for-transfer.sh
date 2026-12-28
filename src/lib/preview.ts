@@ -84,6 +84,27 @@ export function getExtension(filename: string): string {
  * Markdown is rendered; other text and known code types are shown as
  * highlighted source (HTML is only ever shown as source, never rendered).
  */
+function mediaKind(type: string): PreviewKind | null {
+  if (type.startsWith('image/')) return 'image';
+  if (type.startsWith('video/')) return 'video';
+  if (type.startsWith('audio/')) return 'audio';
+  return null;
+}
+
+function isMarkdown(type: string, ext: string): boolean {
+  return type === 'text/markdown' || type === 'text/x-markdown' || ['md', 'markdown'].includes(ext);
+}
+
+function isCode(type: string, ext: string): boolean {
+  return (
+    type.startsWith('text/') ||
+    CODE_CONTENT_TYPES.includes(type) ||
+    CODE_EXTENSIONS.has(ext) ||
+    type.endsWith('+json') ||
+    type.endsWith('+xml')
+  );
+}
+
 export function resolvePreviewKind(
   config: Pick<DownloadConfig, 'filename' | 'contentType' | 'previewType'>
 ): PreviewKind {
@@ -93,19 +114,10 @@ export function resolvePreviewKind(
   const type = (config.contentType || '').split(';')[0].trim().toLowerCase();
   const ext = getExtension(config.filename || '');
 
-  if (type.startsWith('image/')) return 'image';
-  if (type.startsWith('video/')) return 'video';
-  if (type.startsWith('audio/')) return 'audio';
-
-  if (type === 'text/markdown' || type === 'text/x-markdown' || ['md', 'markdown'].includes(ext)) {
-    return 'markdown';
-  }
-  if (type.startsWith('text/') || CODE_CONTENT_TYPES.includes(type) || CODE_EXTENSIONS.has(ext)) {
-    return 'code';
-  }
-  if (type.endsWith('+json') || type.endsWith('+xml')) return 'code';
-
-  return 'generic';
+  const media = mediaKind(type);
+  if (media) return media;
+  if (isMarkdown(type, ext)) return 'markdown';
+  return isCode(type, ext) ? 'code' : 'generic';
 }
 
 export function isTextKind(kind: PreviewKind): boolean {

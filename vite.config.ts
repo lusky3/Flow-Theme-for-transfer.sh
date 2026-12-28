@@ -19,7 +19,7 @@ function transferShTemplates(): Plugin {
       order: 'post',
       handler(_options, bundle) {
         const source = bundle['download.html'];
-        if (source?.type !== 'asset') {
+        if (!source || source.type !== 'asset') {
           throw new Error('download.html was not emitted; cannot create transfer.sh templates');
         }
         for (const name of SERVER_DOWNLOAD_TEMPLATES) {
