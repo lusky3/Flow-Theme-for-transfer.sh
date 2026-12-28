@@ -12,7 +12,24 @@ import {
   waitForMergeGate,
 } from './merge-gate.js';
 
+const OWNER = 'lusky3';
+const REPO = 'Flow-Theme-for-transfer.sh';
 const HEAD_SHA = 'abcdef1234567890abcdef1234567890abcdef12';
+
+const PASSING_CI_JOBS = [
+  { name: 'build', status: 'completed', conclusion: 'success' },
+  { name: 'Go Verification', status: 'completed', conclusion: 'success' },
+];
+
+const PASSING_SECURITY_JOBS = [
+  { name: 'CodeQL Analysis', status: 'completed', conclusion: 'success' },
+  { name: 'NPM Audit', status: 'completed', conclusion: 'success' },
+  { name: 'Snyk Security Scan', status: 'completed', conclusion: 'skipped' },
+];
+
+const PASSING_E2E_JOBS = [{ name: 'Real Server E2E', status: 'completed', conclusion: 'success' }];
+
+const silentLog = (message) => Boolean(message);
 
 function makePr(overrides = {}) {
   return {
@@ -49,31 +66,43 @@ function makeFakeClock(stepMs = 15_000) {
   };
 }
 
-const silentLog = (message) => Boolean(message);
+function defaultJobsByRunId(_owner, _repo, runId) {
+  if (runId === 10) return PASSING_CI_JOBS;
+  if (runId === 20) return PASSING_SECURITY_JOBS;
+  return PASSING_E2E_JOBS;
+}
+
+function baseGateOptions(clock, overrides = {}) {
+  return {
+    owner: OWNER,
+    repo: REPO,
+    prNumber: 371,
+    headSha: HEAD_SHA,
+    sleep: clock.sleep,
+    now: clock.now,
+    log: silentLog,
+    ...overrides,
+  };
+}
 
 describe('merge-gate', () => {
   describe('resolveRequiredWorkflows', () => {
     it('requires CI and Security only when e2e.yml does not exist', async () => {
-      const client = {
-        fileExists: async () => false,
-      };
-      const workflows = await resolveRequiredWorkflows(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
-        headSha: HEAD_SHA,
-        baseRef: 'main',
-      });
+      const workflows = await resolveRequiredWorkflows(
+        { fileExists: async () => false },
+        { owner: OWNER, repo: REPO, headSha: HEAD_SHA, baseRef: 'main' }
+      );
       assert.deepEqual(workflows, ALWAYS_REQUIRED_WORKFLOWS);
     });
 
     it('includes e2e.yml when it exists on baseRef or headSha', async () => {
       const client = {
-        fileExists: async (_owner, _repo, path, ref) =>
+        fileExists: async (_o, _r, path, ref) =>
           path === '.github/workflows/e2e.yml' && ref === 'main',
       };
       const workflows = await resolveRequiredWorkflows(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
+        owner: OWNER,
+        repo: REPO,
         headSha: HEAD_SHA,
         baseRef: 'main',
       });
@@ -92,36 +121,30 @@ describe('merge-gate', () => {
         }),
         makeRun('.github/workflows/ci.yml', { id: 2, created_at: '2026-12-27T12:02:00Z' }),
       ];
-      const latest = selectLatestWorkflowRun(runs, '.github/workflows/ci.yml', HEAD_SHA);
-      assert.equal(latest?.id, 2);
+      assert.equal(selectLatestWorkflowRun(runs, '.github/workflows/ci.yml', HEAD_SHA)?.id, 2);
     });
   });
 
   describe('evaluateWorkflowJobs', () => {
     it('allows Snyk Security Scan to be skipped while required Security jobs succeed', () => {
-      const securitySpec = ALWAYS_REQUIRED_WORKFLOWS[1];
-      const result = evaluateWorkflowJobs(securitySpec, [
-        { name: 'CodeQL Analysis', status: 'completed', conclusion: 'success' },
-        { name: 'NPM Audit', status: 'completed', conclusion: 'success' },
-        { name: 'Snyk Security Scan', status: 'completed', conclusion: 'skipped' },
-      ]);
+      const result = evaluateWorkflowJobs(ALWAYS_REQUIRED_WORKFLOWS[1], PASSING_SECURITY_JOBS);
       assert.equal(result.state, 'passed');
     });
 
     it('fails if a required job is skipped or missing', () => {
       const securitySpec = ALWAYS_REQUIRED_WORKFLOWS[1];
-      const skippedResult = evaluateWorkflowJobs(securitySpec, [
+      const skipped = evaluateWorkflowJobs(securitySpec, [
         { name: 'CodeQL Analysis', status: 'completed', conclusion: 'success' },
         { name: 'NPM Audit', status: 'completed', conclusion: 'skipped' },
       ]);
-      assert.equal(skippedResult.state, 'failed');
-      assert.match(skippedResult.reason, /NPM Audit/);
+      assert.equal(skipped.state, 'failed');
+      assert.match(skipped.reason, /NPM Audit/);
 
-      const missingResult = evaluateWorkflowJobs(securitySpec, [
+      const missing = evaluateWorkflowJobs(securitySpec, [
         { name: 'CodeQL Analysis', status: 'completed', conclusion: 'success' },
       ]);
-      assert.equal(missingResult.state, 'failed');
-      assert.match(missingResult.reason, /missing/);
+      assert.equal(missing.state, 'failed');
+      assert.match(missing.reason, /missing/);
     });
 
     it('fails if all jobs in e2e.yml are skipped', () => {
@@ -143,57 +166,26 @@ describe('merge-gate', () => {
         listWorkflowRuns: async () => {
           poll += 1;
           if (poll === 1) {
-            return [
-              makeRun('.github/workflows/ci.yml', { id: 10, status: 'in_progress', conclusion: null }),
-            ];
+            return [makeRun('.github/workflows/ci.yml', { id: 10, status: 'in_progress', conclusion: null })];
           }
           if (poll === 2) {
             return [
-              makeRun('.github/workflows/ci.yml', { id: 10, status: 'completed', conclusion: 'success' }),
-              makeRun('.github/workflows/security.yml', {
-                id: 20,
-                status: 'in_progress',
-                conclusion: null,
-              }),
+              makeRun('.github/workflows/ci.yml', { id: 10 }),
+              makeRun('.github/workflows/security.yml', { id: 20, status: 'in_progress', conclusion: null }),
             ];
           }
           return [
-            makeRun('.github/workflows/ci.yml', { id: 10, status: 'completed', conclusion: 'success' }),
-            makeRun('.github/workflows/security.yml', {
-              id: 20,
-              status: 'completed',
-              conclusion: 'success',
-            }),
+            makeRun('.github/workflows/ci.yml', { id: 10 }),
+            makeRun('.github/workflows/security.yml', { id: 20 }),
           ];
         },
-        listRunJobs: async (_o, _r, runId) => {
-          if (runId === 10) {
-            return [
-              { name: 'build', status: 'completed', conclusion: 'success' },
-              { name: 'Go Verification', status: 'completed', conclusion: 'success' },
-            ];
-          }
-          return [
-            { name: 'CodeQL Analysis', status: 'completed', conclusion: 'success' },
-            { name: 'NPM Audit', status: 'completed', conclusion: 'success' },
-            { name: 'Snyk Security Scan', status: 'completed', conclusion: 'skipped' },
-          ];
-        },
+        listRunJobs: async (o, r, id) => defaultJobsByRunId(o, r, id),
       };
 
-      const outcome = await waitForMergeGate(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
-        prNumber: 371,
-        headSha: HEAD_SHA,
-        pollIntervalMs: 15_000,
-        missingGraceMs: 120_000,
-        maxWaitMs: 600_000,
-        sleep: clock.sleep,
-        now: clock.now,
-        log: silentLog,
-      });
-
+      const outcome = await waitForMergeGate(
+        client,
+        baseGateOptions(clock, { pollIntervalMs: 15_000, missingGraceMs: 120_000, maxWaitMs: 600_000 })
+      );
       assert.equal(outcome.ok, true);
       assert.equal(poll, 3);
       assert.equal(outcome.results.length, 2);
@@ -217,36 +209,13 @@ describe('merge-gate', () => {
             }),
           ];
         },
-        listRunJobs: async (_o, _r, runId) => {
-          if (runId === 10) {
-            return [
-              { name: 'build', status: 'completed', conclusion: 'success' },
-              { name: 'Go Verification', status: 'completed', conclusion: 'success' },
-            ];
-          }
-          if (runId === 20) {
-            return [
-              { name: 'CodeQL Analysis', status: 'completed', conclusion: 'success' },
-              { name: 'NPM Audit', status: 'completed', conclusion: 'success' },
-            ];
-          }
-          return [{ name: 'Real Server E2E', status: 'completed', conclusion: 'success' }];
-        },
+        listRunJobs: async (o, r, id) => defaultJobsByRunId(o, r, id),
       };
 
-      const outcome = await waitForMergeGate(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
-        prNumber: 371,
-        headSha: HEAD_SHA,
-        pollIntervalMs: 15_000,
-        missingGraceMs: 120_000,
-        maxWaitMs: 600_000,
-        sleep: clock.sleep,
-        now: clock.now,
-        log: silentLog,
-      });
-
+      const outcome = await waitForMergeGate(
+        client,
+        baseGateOptions(clock, { pollIntervalMs: 15_000, missingGraceMs: 120_000, maxWaitMs: 600_000 })
+      );
       assert.equal(outcome.ok, true);
       assert.equal(poll, 2);
       assert.equal(outcome.results.length, 3);
@@ -260,22 +229,13 @@ describe('merge-gate', () => {
         fileExists: async () => false,
         getPullRequest: async () => makePr(),
         listWorkflowRuns: async () => [
-          makeRun('.github/workflows/ci.yml', { id: 10, status: 'completed', conclusion: 'failure' }),
+          makeRun('.github/workflows/ci.yml', { id: 10, conclusion: 'failure' }),
           makeRun('.github/workflows/security.yml', { id: 20, status: 'in_progress', conclusion: null }),
         ],
         listRunJobs: async () => [],
       };
 
-      const outcome = await waitForMergeGate(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
-        prNumber: 371,
-        headSha: HEAD_SHA,
-        sleep: clock.sleep,
-        now: clock.now,
-        log: silentLog,
-      });
-
+      const outcome = await waitForMergeGate(client, baseGateOptions(clock));
       assert.equal(outcome.ok, false);
       assert.match(outcome.reason, /ci\.yml.*failure/);
       assert.equal(clock.now(), 0);
@@ -288,28 +248,12 @@ describe('merge-gate', () => {
         getPullRequest: async () => makePr(),
         listWorkflowRuns: async () => [
           makeRun('.github/workflows/ci.yml', { id: 10 }),
-          makeRun('.github/workflows/security.yml', {
-            id: 20,
-            status: 'completed',
-            conclusion: 'failure',
-          }),
+          makeRun('.github/workflows/security.yml', { id: 20, conclusion: 'failure' }),
         ],
-        listRunJobs: async () => [
-          { name: 'build', status: 'completed', conclusion: 'success' },
-          { name: 'Go Verification', status: 'completed', conclusion: 'success' },
-        ],
+        listRunJobs: async (o, r, id) => defaultJobsByRunId(o, r, id),
       };
 
-      const outcome = await waitForMergeGate(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
-        prNumber: 371,
-        headSha: HEAD_SHA,
-        sleep: clock.sleep,
-        now: clock.now,
-        log: silentLog,
-      });
-
+      const outcome = await waitForMergeGate(client, baseGateOptions(clock));
       assert.equal(outcome.ok, false);
       assert.match(outcome.reason, /security\.yml.*failure/);
     });
@@ -322,36 +266,12 @@ describe('merge-gate', () => {
         listWorkflowRuns: async () => [
           makeRun('.github/workflows/ci.yml', { id: 10 }),
           makeRun('.github/workflows/security.yml', { id: 20 }),
-          makeRun('.github/workflows/e2e.yml', {
-            id: 30,
-            status: 'completed',
-            conclusion: 'cancelled',
-          }),
+          makeRun('.github/workflows/e2e.yml', { id: 30, conclusion: 'cancelled' }),
         ],
-        listRunJobs: async (_o, _r, runId) => {
-          if (runId === 10) {
-            return [
-              { name: 'build', status: 'completed', conclusion: 'success' },
-              { name: 'Go Verification', status: 'completed', conclusion: 'success' },
-            ];
-          }
-          return [
-            { name: 'CodeQL Analysis', status: 'completed', conclusion: 'success' },
-            { name: 'NPM Audit', status: 'completed', conclusion: 'success' },
-          ];
-        },
+        listRunJobs: async (o, r, id) => defaultJobsByRunId(o, r, id),
       };
 
-      const outcome = await waitForMergeGate(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
-        prNumber: 371,
-        headSha: HEAD_SHA,
-        sleep: clock.sleep,
-        now: clock.now,
-        log: silentLog,
-      });
-
+      const outcome = await waitForMergeGate(client, baseGateOptions(clock));
       assert.equal(outcome.ok, false);
       assert.match(outcome.reason, /e2e\.yml.*cancelled/);
     });
@@ -365,16 +285,7 @@ describe('merge-gate', () => {
         listRunJobs: async () => [],
       };
 
-      const outcome = await waitForMergeGate(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
-        prNumber: 371,
-        headSha: HEAD_SHA,
-        sleep: clock.sleep,
-        now: clock.now,
-        log: silentLog,
-      });
-
+      const outcome = await waitForMergeGate(client, baseGateOptions(clock));
       assert.equal(outcome.ok, false);
       assert.match(outcome.reason, /head SHA changed/);
     });
@@ -387,25 +298,13 @@ describe('merge-gate', () => {
         fileExists: async () => false,
         getPullRequest: async () => makePr(),
         listWorkflowRuns: async () => [makeRun('.github/workflows/ci.yml', { id: 10 })],
-        listRunJobs: async () => [
-          { name: 'build', status: 'completed', conclusion: 'success' },
-          { name: 'Go Verification', status: 'completed', conclusion: 'success' },
-        ],
+        listRunJobs: async (o, r, id) => defaultJobsByRunId(o, r, id),
       };
 
-      const outcome = await waitForMergeGate(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
-        prNumber: 371,
-        headSha: HEAD_SHA,
-        pollIntervalMs: 30_000,
-        missingGraceMs: 60_000,
-        maxWaitMs: 300_000,
-        sleep: clock.sleep,
-        now: clock.now,
-        log: silentLog,
-      });
-
+      const outcome = await waitForMergeGate(
+        client,
+        baseGateOptions(clock, { pollIntervalMs: 30_000, missingGraceMs: 60_000, maxWaitMs: 300_000 })
+      );
       assert.equal(outcome.ok, false);
       assert.match(outcome.reason, /security\.yml did not start within 60s/);
       assert.equal(clock.now(), 60_000);
@@ -420,31 +319,13 @@ describe('merge-gate', () => {
           makeRun('.github/workflows/ci.yml', { id: 10 }),
           makeRun('.github/workflows/security.yml', { id: 20 }),
         ],
-        listRunJobs: async (_o, _r, runId) =>
-          runId === 10
-            ? [
-                { name: 'build', status: 'completed', conclusion: 'success' },
-                { name: 'Go Verification', status: 'completed', conclusion: 'success' },
-              ]
-            : [
-                { name: 'CodeQL Analysis', status: 'completed', conclusion: 'success' },
-                { name: 'NPM Audit', status: 'completed', conclusion: 'success' },
-              ],
+        listRunJobs: async (o, r, id) => defaultJobsByRunId(o, r, id),
       };
 
-      const outcome = await waitForMergeGate(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
-        prNumber: 371,
-        headSha: HEAD_SHA,
-        pollIntervalMs: 30_000,
-        missingGraceMs: 60_000,
-        maxWaitMs: 300_000,
-        sleep: clock.sleep,
-        now: clock.now,
-        log: silentLog,
-      });
-
+      const outcome = await waitForMergeGate(
+        client,
+        baseGateOptions(clock, { pollIntervalMs: 30_000, missingGraceMs: 60_000, maxWaitMs: 300_000 })
+      );
       assert.equal(outcome.ok, false);
       assert.match(outcome.reason, /e2e\.yml did not start/);
     });
@@ -458,25 +339,13 @@ describe('merge-gate', () => {
           makeRun('.github/workflows/ci.yml', { id: 10, status: 'in_progress', conclusion: null }),
           makeRun('.github/workflows/security.yml', { id: 20 }),
         ],
-        listRunJobs: async () => [
-          { name: 'CodeQL Analysis', status: 'completed', conclusion: 'success' },
-          { name: 'NPM Audit', status: 'completed', conclusion: 'success' },
-        ],
+        listRunJobs: async (o, r, id) => defaultJobsByRunId(o, r, id),
       };
 
-      const outcome = await waitForMergeGate(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
-        prNumber: 371,
-        headSha: HEAD_SHA,
-        pollIntervalMs: 60_000,
-        missingGraceMs: 120_000,
-        maxWaitMs: 180_000,
-        sleep: clock.sleep,
-        now: clock.now,
-        log: silentLog,
-      });
-
+      const outcome = await waitForMergeGate(
+        client,
+        baseGateOptions(clock, { pollIntervalMs: 60_000, missingGraceMs: 120_000, maxWaitMs: 180_000 })
+      );
       assert.equal(outcome.ok, false);
       assert.match(outcome.reason, /Timed out after 180s/);
     });
@@ -493,21 +362,12 @@ describe('merge-gate', () => {
             makeRun('.github/workflows/security.yml', { id: 20 }),
           ];
         },
-        listRunJobs: async (_o, _r, runId) =>
-          runId === 10
-            ? [
-                { name: 'build', status: 'completed', conclusion: 'success' },
-                { name: 'Go Verification', status: 'completed', conclusion: 'success' },
-              ]
-            : [
-                { name: 'CodeQL Analysis', status: 'completed', conclusion: 'success' },
-                { name: 'NPM Audit', status: 'completed', conclusion: 'success' },
-              ],
+        listRunJobs: async (o, r, id) => defaultJobsByRunId(o, r, id),
       };
 
       const outcome = await waitForMergeGate(client, {
-        owner: 'lusky3',
-        repo: 'Flow-Theme-for-transfer.sh',
+        owner: OWNER,
+        repo: REPO,
         prNumber: 371,
         headSha: HEAD_SHA,
         maxWaitMs: 1_200_000,
@@ -517,7 +377,6 @@ describe('merge-gate', () => {
         now: () => current,
         log: silentLog,
       });
-
       assert.equal(outcome.ok, false);
       assert.match(outcome.reason, /Timed out after 1200s/);
     });
@@ -538,9 +397,7 @@ describe('merge-gate', () => {
     });
 
     it('rejects non-Dependabot PRs by default', () => {
-      const res = validatePullRequest(makePr({ user: { login: 'someone' } }), {
-        headSha: HEAD_SHA,
-      });
+      const res = validatePullRequest(makePr({ user: { login: 'someone' } }), { headSha: HEAD_SHA });
       assert.equal(res.ok, false);
       assert.match(res.reason, /dependabot\[bot\]/);
     });
@@ -550,23 +407,14 @@ describe('merge-gate', () => {
         token: 'test-token',
         fetchImpl: async () => new Response('', { status: 404 }),
       });
-      assert.equal(
-        await client404.fileExists('lusky3', 'Flow-Theme-for-transfer.sh', '.github/workflows/e2e.yml', 'main'),
-        false
-      );
+      assert.equal(await client404.fileExists(OWNER, REPO, '.github/workflows/e2e.yml', 'main'), false);
 
       const client500 = createGitHubClient({
         token: 'test-token',
         fetchImpl: async () => new Response('server error', { status: 500 }),
       });
       await assert.rejects(
-        () =>
-          client500.fileExists(
-            'lusky3',
-            'Flow-Theme-for-transfer.sh',
-            '.github/workflows/e2e.yml',
-            'main'
-          ),
+        () => client500.fileExists(OWNER, REPO, '.github/workflows/e2e.yml', 'main'),
         /GitHub API 500/
       );
     });

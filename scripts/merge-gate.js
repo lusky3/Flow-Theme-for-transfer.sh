@@ -319,19 +319,26 @@ async function runSinglePoll(client, state) {
   });
 }
 
-function buildGateState(options, requiredWorkflows, startTime) {
+function defaultSleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function defaultNow() {
+  return Date.now();
+}
+
+function resolveGateOptions(options) {
   return {
-    owner: options.owner,
-    repo: options.repo,
-    prNumber: options.prNumber,
-    headSha: options.headSha,
-    requireDependabot: options.requireDependabot ?? true,
-    requiredWorkflows,
-    startTime,
-    missingGraceMs: options.missingGraceMs ?? 120_000,
-    maxWaitMs: options.maxWaitMs ?? 1_200_000,
-    now: options.now ?? (() => Date.now()),
-    log: options.log ?? defaultLog,
+    baseRef: 'main',
+    requireDependabot: true,
+    pollIntervalMs: 15_000,
+    missingGraceMs: 120_000,
+    maxWaitMs: 1_200_000,
+    maxConsecutiveErrors: 3,
+    sleep: defaultSleep,
+    now: defaultNow,
+    log: defaultLog,
+    ...options,
   };
 }
 
@@ -351,27 +358,23 @@ function buildErrorOutcome(error, consecutiveErrors, maxConsecutiveErrors, elaps
 /**
  * Poll GitHub Actions until all required checks succeed or the gate fails.
  */
-export async function waitForMergeGate(client, options) {
-  const now = options.now ?? (() => Date.now());
-  const log = options.log ?? defaultLog;
-  const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-  const pollIntervalMs = options.pollIntervalMs ?? 15_000;
-  const maxConsecutiveErrors = options.maxConsecutiveErrors ?? 3;
-  const startTime = now();
+export async function waitForMergeGate(client, rawOptions) {
+  const cfg = resolveGateOptions(rawOptions);
+  const startTime = cfg.now();
 
   const requiredWorkflows = await resolveRequiredWorkflows(client, {
-    owner: options.owner,
-    repo: options.repo,
-    headSha: options.headSha,
-    baseRef: options.baseRef ?? 'main',
+    owner: cfg.owner,
+    repo: cfg.repo,
+    headSha: cfg.headSha,
+    baseRef: cfg.baseRef,
   });
 
-  log(
-    `Required workflows for ${options.owner}/${options.repo}#${options.prNumber} (${options.headSha.slice(0, 12)}): ` +
+  cfg.log(
+    `Required workflows for ${cfg.owner}/${cfg.repo}#${cfg.prNumber} (${cfg.headSha.slice(0, 12)}): ` +
       requiredWorkflows.map((w) => w.path).join(', ')
   );
 
-  const state = buildGateState(options, requiredWorkflows, startTime);
+  const state = { ...cfg, requiredWorkflows, startTime };
   let consecutiveErrors = 0;
   let finalOutcome = null;
 
@@ -385,15 +388,15 @@ export async function waitForMergeGate(client, options) {
       finalOutcome = buildErrorOutcome(
         error,
         consecutiveErrors,
-        maxConsecutiveErrors,
-        now() - startTime,
-        state.maxWaitMs,
-        log
+        cfg.maxConsecutiveErrors,
+        cfg.now() - startTime,
+        cfg.maxWaitMs,
+        cfg.log
       );
     }
 
     if (finalOutcome === null) {
-      await sleep(pollIntervalMs);
+      await cfg.sleep(cfg.pollIntervalMs);
     }
   }
 
