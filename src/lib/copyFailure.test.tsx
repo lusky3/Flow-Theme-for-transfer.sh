@@ -22,12 +22,12 @@ afterEach(() => {
 describe('copy buttons when no copy method works', () => {
   it('download page does not claim success', async () => {
     window.__CONFIG__ = {
-      webAddress: 'http://h/',
+      webAddress: 'https://h/',
       hostname: 'h',
       filename: 'x.bin',
       contentType: 'application/octet-stream',
       contentLength: '1',
-      downloadUrl: 'http://h/t/x.bin',
+      downloadUrl: 'https://h/t/x.bin',
     } as DownloadConfig;
     breakClipboard();
     render(<DownloadPage />);
@@ -52,7 +52,7 @@ describe('copy buttons when no copy method works', () => {
       text: () => Promise.resolve('const x = 1;'),
     } as Response);
     breakClipboard();
-    render(<CodePreview url="http://h/a.js" filename="a.js" />);
+    render(<CodePreview url="https://h/a.js" filename="a.js" />);
     const btn = await screen.findByTitle('Copy code');
     await act(async () => {
       fireEvent.click(btn);
@@ -67,7 +67,7 @@ describe('copy buttons when no copy method works', () => {
       open = vi.fn();
       send = vi.fn(function (this: XHR) {
         this.status = 200;
-        this.responseText = 'http://h/tok/a.txt';
+        this.responseText = 'https://h/tok/a.txt';
         setTimeout(() => this.onload?.());
       });
       upload = { addEventListener: vi.fn() };
@@ -75,7 +75,7 @@ describe('copy buttons when no copy method works', () => {
       onerror: (() => void) | null = null;
       status = 0;
       responseText = '';
-      getResponseHeader = vi.fn().mockReturnValue('http://h/tok/a.txt/DELTOKEN');
+      getResponseHeader = vi.fn().mockReturnValue('https://h/tok/a.txt/DELTOKEN');
     }
     vi.stubGlobal('XMLHttpRequest', XHR);
     const { container } = render(<UploadZone />);
@@ -93,6 +93,22 @@ describe('copy buttons when no copy method works', () => {
 });
 
 describe('lib edge cases', () => {
+  it('handles empty names and content types', () => {
+    expect(getExtension('')).toBe('');
+    expect(
+      resolvePreviewKind({
+        filename: undefined as unknown as string,
+        contentType: undefined as unknown as string,
+      })
+    ).toBe('generic');
+    expect(resolvePreviewKind({ filename: 'x.PY', contentType: '' })).toBe('code');
+  });
+
+  it('resolveDownloadUrl without a location falls back', () => {
+    vi.stubGlobal('location', undefined);
+    expect(resolveDownloadUrl({ filename: 'x', downloadUrl: 'https://h/x' })).toBe('https://h/x');
+  });
+
   it('copyText returns false without a document', async () => {
     breakClipboard();
     const exec = document.execCommand;
@@ -110,7 +126,7 @@ describe('lib edge cases', () => {
 
   it('resolveDownloadUrl survives a malformed escape', () => {
     window.history.pushState({}, '', '/tok/%E0%A4%A');
-    expect(resolveDownloadUrl({ filename: 'x', downloadUrl: 'http://h/x' })).toBe('http://h/x');
+    expect(resolveDownloadUrl({ filename: 'x', downloadUrl: 'https://h/x' })).toBe('https://h/x');
   });
 
   it('getExtension and structured-syntax types', () => {
