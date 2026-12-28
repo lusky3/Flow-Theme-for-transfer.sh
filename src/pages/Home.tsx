@@ -30,7 +30,7 @@ export function App() {
               </p>
             </div>
 
-            <div className="grid lg:grid-cols-2 gap-8 items-start">
+            <div className="grid lg:grid-cols-2 *:min-w-0 gap-8 items-start">
               {/* Terminal Demo */}
               <div>
                 <Terminal title="terminal">

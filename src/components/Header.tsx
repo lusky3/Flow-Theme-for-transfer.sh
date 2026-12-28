@@ -1,6 +1,6 @@
 import { Upload } from 'lucide-react';
 import { ThemeToggle } from './ThemeToggle';
-import { getConfig } from '../types/config';
+import { getConfig, sitePath } from '../types/config';
 
 interface HeaderProps {
   readonly showUploadLink?: boolean;
@@ -8,6 +8,7 @@ interface HeaderProps {
 
 export function Header({ showUploadLink = false }: HeaderProps) {
   const config = getConfig();
+  const home = sitePath(config.webAddress);
 
   return (
     <>
@@ -19,15 +20,18 @@ export function Header({ showUploadLink = false }: HeaderProps) {
       </a>
       <header className="sticky top-0 z-50 bg-white/80 dark:bg-gray-950/80 backdrop-blur-sm border-b border-gray-200 dark:border-gray-800">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-          <nav className="flex items-center justify-between h-16" aria-label="Main navigation">
-            <a href="/" className="flex items-center gap-2 text-xl font-semibold">
+          <nav
+            className="flex items-center justify-between gap-2 h-16"
+            aria-label="Main navigation"
+          >
+            <a href={home} className="flex min-w-0 items-center gap-2 text-xl font-semibold">
               <Upload className="w-6 h-6 text-primary-600" aria-hidden="true" />
-              <span>{config.hostname}</span>
+              <span className="truncate">{config.hostname}</span>
             </a>
 
-            <div className="flex items-center gap-4">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-4">
               {showUploadLink && (
-                <a href="/" className="btn btn-ghost text-sm">
+                <a href={home} className="btn btn-ghost text-sm">
                   Upload Files
                 </a>
               )}

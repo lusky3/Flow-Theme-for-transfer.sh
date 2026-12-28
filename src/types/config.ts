@@ -21,9 +21,35 @@ declare global {
   var __CONFIG__: AppConfig | DownloadConfig;
 }
 
+/**
+ * The server sends the web address without a trailing slash when it runs
+ * behind a path prefix (`http://host/ts`). Every consumer appends to it, so
+ * make sure it always ends in exactly one slash.
+ */
+export function normalizeWebAddress(webAddress: string): string {
+  return webAddress.replace(/\/*$/, '/');
+}
+
+/**
+ * Same-origin path of the site root, with leading and trailing slash
+ * (`/` or `/ts/`). Taken from the web address path only: its scheme can be
+ * wrong behind a TLS-terminating proxy, the path cannot.
+ */
+export function sitePath(webAddress: string): string {
+  try {
+    return new URL(normalizeWebAddress(webAddress)).pathname;
+  } catch {
+    return '/';
+  }
+}
+
 export function getConfig<T extends AppConfig = AppConfig>(): T {
-  return (globalThis.__CONFIG__ || {
+  const config = (globalThis.__CONFIG__ || {
     webAddress: 'https://transfer.sh/',
     hostname: 'transfer.sh',
   }) as T;
+  return {
+    ...config,
+    webAddress: normalizeWebAddress(config.webAddress || 'https://transfer.sh/'),
+  };
 }

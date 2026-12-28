@@ -9,11 +9,27 @@ interface MarkdownPreviewProps {
 
 // Simple markdown parser - handles basic formatting
 function parseMarkdown(md: string): string {
+  // Code is lifted out first so later rules (inline code, emphasis, links)
+  // cannot touch what is inside it, and restored at the end.
+  const stash: string[] = [];
+  const keep = (html: string) => `\uE000${stash.push(html) - 1}\uE000`;
   const html = md
+    .replaceAll('\uE000', '')
     // Escape HTML
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
+    // Code blocks and inline code
+    .replaceAll(/```(\w*)\n([\s\S]*?)```/g, (_m, _lang, code: string) =>
+      keep(
+        `<pre class="bg-gray-100 dark:bg-gray-800 rounded-lg p-4 overflow-x-auto my-4"><code>${code}</code></pre>`
+      )
+    )
+    .replaceAll(/`([^`\n]+)`/g, (_m, code: string) =>
+      keep(
+        `<code class="bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-sm">${code}</code>`
+      )
+    )
     // Headers
     .replaceAll(/^### (.*$)/gim, '<h3 class="text-lg font-semibold mt-6 mb-2">$1</h3>')
     .replaceAll(/^## (.*$)/gim, '<h2 class="text-xl font-semibold mt-8 mb-3">$1</h2>')
@@ -22,16 +38,6 @@ function parseMarkdown(md: string): string {
     .replaceAll(/\*\*\*(.*?)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replaceAll(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
     .replaceAll(/\*(.*?)\*/g, '<em>$1</em>')
-    // Code blocks
-    .replaceAll(
-      /```(\w*)\n([\s\S]*?)```/g,
-      '<pre class="bg-gray-100 dark:bg-gray-800 rounded-lg p-4 overflow-x-auto my-4"><code>$2</code></pre>'
-    )
-    // Inline code
-    .replaceAll(
-      /`([^`]+)`/g,
-      '<code class="bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-sm">$1</code>'
-    )
     // Images (must come before links)
     .replaceAll(
       /!\[([^\]]{0,500})\]\(([^)\s]{1,2000})\)/g,
@@ -49,6 +55,12 @@ function parseMarkdown(md: string): string {
     )
     // Horizontal rules
     .replaceAll(/^---$/gim, '<hr class="my-8 border-gray-200 dark:border-gray-700" />')
+    // Task lists (read-only checkboxes, sized explicitly so they are not tiny)
+    .replaceAll(
+      /^[*-] \[([ xX])\] (.*$)/gm,
+      (_m, mark: string, text: string) =>
+        `<li class="ml-4 list-none"><input type="checkbox" disabled${mark === ' ' ? '' : ' checked'} class="inline-block align-middle w-4 h-4 mr-2" /> ${text}</li>`
+    )
     // Unordered lists
     .replaceAll(/^\* (.*$)/gim, '<li class="ml-4">$1</li>')
     .replaceAll(/^- (.*$)/gim, '<li class="ml-4">$1</li>')
@@ -56,7 +68,8 @@ function parseMarkdown(md: string): string {
     .replaceAll('\n\n', '</p><p class="my-4">')
     .replaceAll('\n', '<br />');
 
-  return `<p class="my-4">${html}</p>`;
+  const restored = html.replaceAll(/\uE000(\d+)\uE000/g, (_m, i: string) => stash[Number(i)] ?? '');
+  return `<p class="my-4">${restored}</p>`;
 }
 
 export function MarkdownPreview({ url }: MarkdownPreviewProps) {

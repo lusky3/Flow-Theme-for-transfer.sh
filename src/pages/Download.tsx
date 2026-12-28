@@ -7,6 +7,7 @@ import { VideoPreview } from '../components/previews/VideoPreview';
 import { AudioPreview } from '../components/previews/AudioPreview';
 import { CodePreview } from '../components/previews/CodePreview';
 import { MarkdownPreview } from '../components/previews/MarkdownPreview';
+import { SniffedPreview } from '../components/previews/SniffedPreview';
 import { GenericPreview } from '../components/previews/GenericPreview';
 import { getConfig, type DownloadConfig } from '../types/config';
 import { useTheme } from '../hooks/useTheme';
@@ -14,6 +15,7 @@ import { copyText } from '../lib/clipboard';
 import {
   resolvePreviewKind,
   resolveDownloadUrl,
+  shouldSniffText,
   isTextKind,
   MAX_TEXT_PREVIEW_BYTES,
 } from '../lib/preview';
@@ -68,10 +70,17 @@ export function DownloadPage() {
     const size = Number.parseInt(config.contentLength, 10);
 
     if (isTextKind(kind) && size > MAX_TEXT_PREVIEW_BYTES) {
+      let sizeLabel = formatBytes(size);
+      let limitLabel = formatBytes(MAX_TEXT_PREVIEW_BYTES);
+      if (sizeLabel === limitLabel) {
+        // Rounding hid the difference ("1 MB, limit 1 MB"): show exact bytes.
+        sizeLabel = `${size.toLocaleString('en-US')} bytes`;
+        limitLabel = `${MAX_TEXT_PREVIEW_BYTES.toLocaleString('en-US')} bytes`;
+      }
       return (
         <output className="bg-gray-100 dark:bg-gray-900 rounded-lg p-8 text-center text-gray-600 dark:text-gray-400">
-          This file is too large to preview ({formatBytes(size)}, limit{' '}
-          {formatBytes(MAX_TEXT_PREVIEW_BYTES)}). Use the Download button to get it.
+          This file is too large to preview ({sizeLabel}, limit {limitLabel}). Use the Download
+          button to get it.
         </output>
       );
     }
@@ -88,6 +97,15 @@ export function DownloadPage() {
       case 'markdown':
         return <MarkdownPreview url={downloadUrl} />;
       default:
+        if (shouldSniffText(config) && size <= MAX_TEXT_PREVIEW_BYTES) {
+          return (
+            <SniffedPreview
+              url={downloadUrl}
+              filename={config.filename}
+              contentType={config.contentType}
+            />
+          );
+        }
         return <GenericPreview filename={config.filename} contentType={config.contentType} />;
     }
   };

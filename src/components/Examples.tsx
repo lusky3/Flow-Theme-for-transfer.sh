@@ -17,7 +17,7 @@ export function Examples() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <h2 className="text-2xl font-semibold text-center mb-12">Usage Examples</h2>
 
-        <div className="grid md:grid-cols-2 gap-6 mb-8">
+        <div className="grid md:grid-cols-2 *:min-w-0 gap-6 mb-8">
           <div>
             <h3 className="font-medium mb-3">Upload with cURL</h3>
             <Terminal>
@@ -57,7 +57,7 @@ export function Examples() {
         </div>
 
         {showMore && (
-          <div className="grid md:grid-cols-2 gap-6 mt-8">
+          <div className="grid md:grid-cols-2 *:min-w-0 gap-6 mt-8">
             <div>
               <h3 className="font-medium mb-3">Multiple Files</h3>
               <Terminal>

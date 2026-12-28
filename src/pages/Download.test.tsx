@@ -337,4 +337,55 @@ describe('DownloadPage', () => {
     expect(screen.getByText(/too large to preview/)).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('never prints "limit" next to an equal-looking size', () => {
+    vi.spyOn(global, 'fetch');
+    window.__CONFIG__ = {
+      ...window.__CONFIG__,
+      contentLength: String(1024 * 1024 + 1),
+    } as DownloadConfig;
+
+    render(<DownloadPage />);
+    const text = screen.getByText(/too large to preview/).textContent ?? '';
+    expect(text).toContain('1,048,577 bytes, limit 1,048,576 bytes');
+  });
+
+  it('shows an extensionless text file as text', async () => {
+    vi.spyOn(global, 'fetch').mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        arrayBuffer: () => Promise.resolve(new TextEncoder().encode('just words\n').buffer),
+        text: () => Promise.resolve('just words\n'),
+      } as Response)
+    );
+    window.__CONFIG__ = {
+      ...window.__CONFIG__,
+      filename: 'NOTES',
+      contentType: 'application/octet-stream',
+      contentLength: '11',
+      previewType: undefined,
+    } as DownloadConfig;
+
+    render(<DownloadPage />);
+    await waitFor(() => expect(screen.getByText('just words')).toBeInTheDocument());
+  });
+
+  it('keeps the generic card for an extensionless binary file', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      arrayBuffer: () => Promise.resolve(new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0, 1, 2]).buffer),
+    } as Response);
+    window.__CONFIG__ = {
+      ...window.__CONFIG__,
+      filename: 'blob',
+      contentType: 'application/octet-stream',
+      contentLength: '7',
+      previewType: undefined,
+    } as DownloadConfig;
+
+    render(<DownloadPage />);
+    await waitFor(() =>
+      expect(screen.getByText('Preview not available for this file type')).toBeInTheDocument()
+    );
+  });
 });

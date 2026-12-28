@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { copyText } from './clipboard';
 import { createId } from './id';
-import { resolvePreviewKind, resolveDownloadUrl } from './preview';
+import { resolvePreviewKind, resolveDownloadUrl, shouldSniffText, looksLikeText } from './preview';
 import { encodeFileName } from '../components/UploadZone';
 
 afterEach(() => {
@@ -82,5 +82,32 @@ describe('resolveDownloadUrl', () => {
   it('falls back to the configured URL otherwise', () => {
     window.history.pushState({}, '', '/');
     expect(resolveDownloadUrl({ filename: 'a.txt', downloadUrl: 'data:x' })).toBe('data:x');
+  });
+});
+
+describe('text sniffing for files without an extension', () => {
+  const sniff = (filename: string, contentType: string) =>
+    shouldSniffText({ filename, contentType });
+
+  it('only applies to unnamed-type, extensionless files', () => {
+    expect(sniff('README', '')).toBe(true);
+    expect(sniff('notes', 'application/octet-stream')).toBe(true);
+    expect(sniff('data.bin', 'application/octet-stream')).toBe(false);
+    expect(sniff('archive', 'application/zip')).toBe(false);
+    expect(sniff('Dockerfile', 'application/octet-stream')).toBe(false);
+  });
+
+  it('accepts UTF-8 text and rejects binary', () => {
+    const enc = new TextEncoder();
+    expect(looksLikeText(enc.encode('hello\nworld\n\u00e9\u4e2d'))).toBe(true);
+    expect(looksLikeText(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0]))).toBe(false);
+    expect(looksLikeText(new Uint8Array([0xff, 0xfe, 0x41]))).toBe(false);
+    expect(looksLikeText(new Uint8Array([]))).toBe(false);
+    expect(looksLikeText(new Uint8Array([0x68, 0x69, 0x1b, 0x5b]))).toBe(false);
+  });
+
+  it('tolerates a sample cut inside a multi-byte character', () => {
+    const bytes = new TextEncoder().encode('ab\u4e2d');
+    expect(looksLikeText(bytes.subarray(0, bytes.length - 1))).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
 import { Upload, X, CheckCircle, AlertCircle, FileIcon, Loader2, Copy, Check } from 'lucide-react';
-import { getConfig } from '../types/config';
+import { getConfig, sitePath } from '../types/config';
 import { copyText } from '../lib/clipboard';
 import { createId } from '../lib/id';
 
@@ -206,6 +206,13 @@ function FileList({ files, onRemove, downloadAllBase }: FileListProps) {
   );
 }
 
+/** `<id>/<file>` of an upload URL, without the origin or the path prefix the server adds. */
+function archiveEntry(url: string, webAddress: string): string {
+  const prefix = sitePath(webAddress);
+  const { pathname } = new URL(url);
+  return pathname.startsWith(prefix) ? pathname.slice(prefix.length) : pathname.replace(/^\//, '');
+}
+
 export function UploadZone() {
   const [isDragging, setIsDragging] = useState(false);
   const [files, setFiles] = useState<UploadedFile[]>([]);
@@ -281,7 +288,7 @@ export function UploadZone() {
   );
   const downloadAllBase =
     completedFiles.length > 1
-      ? `${config.webAddress}(${completedFiles.map((f) => new URL(f.url).pathname).join(',')})`
+      ? `${sitePath(config.webAddress)}(${completedFiles.map((f) => archiveEntry(f.url, config.webAddress)).join(',')})`
       : null;
 
   return (

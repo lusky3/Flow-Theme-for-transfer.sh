@@ -120,6 +120,41 @@ export function resolvePreviewKind(
   return isCode(type, ext) ? 'code' : 'generic';
 }
 
+const UNKNOWN_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
+
+/**
+ * A file with no extension and no useful content type (a README, a log, a
+ * script without `.sh`) cannot be classified from its name. Such files are
+ * worth sniffing, and only those: the sniffed bytes must decode as UTF-8
+ * without NUL or control bytes before they are ever shown as text.
+ */
+export function shouldSniffText(
+  config: Pick<DownloadConfig, 'filename' | 'contentType' | 'previewType'>
+): boolean {
+  if (config.previewType) return false;
+  const type = (config.contentType || '').split(';')[0].trim().toLowerCase();
+  const name = (config.filename || '').split('/').pop() ?? '';
+  return UNKNOWN_TYPES.has(type) && !name.includes('.') && resolvePreviewKind(config) === 'generic';
+}
+
+/** True when the sample looks like UTF-8 text: valid UTF-8, no NUL, no stray control characters. */
+export function looksLikeText(bytes: Uint8Array): boolean {
+  if (bytes.length === 0) return false;
+  for (const b of bytes) {
+    // allow tab, LF, FF, CR; reject NUL, the other C0 controls and DEL
+    if (b === 0x7f || (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0c && b !== 0x0d)) {
+      return false;
+    }
+  }
+  try {
+    // stream: a sample cut in the middle of a character is not an error
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function isTextKind(kind: PreviewKind): boolean {
   return kind === 'markdown' || kind === 'code';
 }

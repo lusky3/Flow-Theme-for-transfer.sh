@@ -131,7 +131,7 @@ describe('upload, copy, download, delete (plain http, not a secure context)', ()
     const page = await newPage();
     await uploadViaUi(page, [mem('one.txt', 'first'), mem('two.txt', 'second')]);
     const zip = await page.getByRole('link', { name: 'Download all as ZIP' }).getAttribute('href');
-    const res = await fetch(zip);
+    const res = await fetch(new URL(zip, BASE));
     assert.equal(res.status, 200);
     const buf = Buffer.from(await res.arrayBuffer());
     assert.equal(buf.subarray(0, 2).toString(), 'PK');
@@ -139,7 +139,7 @@ describe('upload, copy, download, delete (plain http, not a secure context)', ()
     const tgz = await page
       .getByRole('link', { name: 'Download all as TAR.GZ' })
       .getAttribute('href');
-    const r2 = await fetch(tgz);
+    const r2 = await fetch(new URL(tgz, BASE));
     assert.equal(r2.status, 200);
     assert.deepEqual([...Buffer.from(await r2.arrayBuffer()).subarray(0, 2)], [0x1f, 0x8b]);
   });
@@ -221,6 +221,33 @@ describe('previews (each server template, client-side choice)', () => {
     await page.getByText('Preview not available').waitFor();
   });
 
+  test('extensionless text with no content type is shown as text, binary is not', async () => {
+    const page = await previewPage(
+      'NOTES',
+      Buffer.from('plain words here\n'),
+      'application/octet-stream'
+    );
+    await page.getByText('plain words here').waitFor({ timeout: 10000 });
+    const bin = await previewPage(
+      'blob',
+      Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1, 2, 3]),
+      'application/octet-stream'
+    );
+    await bin.getByText('Preview not available').waitFor();
+  });
+
+  test('a file just over the preview limit shows exact sizes', async () => {
+    const { url } = await putFile(
+      BASE,
+      'edge.txt',
+      Buffer.alloc(1024 * 1024 + 1, 'a'),
+      'text/plain'
+    );
+    const page = await newPage();
+    await page.goto(url);
+    await page.getByText('1,048,577 bytes, limit 1,048,576 bytes').waitFor();
+  });
+
   test('large text files are not fetched and show a clear message', async () => {
     const big = Buffer.alloc(2 * 1024 * 1024, 'a');
     const { url } = await putFile(BASE, 'big.txt', big, 'text/plain');
@@ -279,7 +306,7 @@ describe('special characters in file names', () => {
       mem('100% q?.txt', 'three'),
     ]);
     const zip = await page.getByRole('link', { name: 'Download all as ZIP' }).getAttribute('href');
-    const res = await fetch(zip);
+    const res = await fetch(new URL(zip, BASE));
     assert.equal(res.status, 200, zip);
     const buf = Buffer.from(await res.arrayBuffer());
     assert.equal(buf.subarray(0, 2).toString(), 'PK');
@@ -288,6 +315,6 @@ describe('special characters in file names', () => {
     const tgz = await page
       .getByRole('link', { name: 'Download all as TAR.GZ' })
       .getAttribute('href');
-    assert.equal((await fetch(tgz)).status, 200, tgz);
+    assert.equal((await fetch(new URL(tgz, BASE))).status, 200, tgz);
   });
 });

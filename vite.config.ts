@@ -10,6 +10,17 @@ import type { Plugin } from 'vite';
 // client-side, so every name gets the same HTML as download.html.
 const SERVER_DOWNLOAD_TEMPLATES = ['image', 'video', 'audio', 'markdown', 'sandbox'];
 
+//
+// Asset URLs are relative so the theme works behind a path prefix
+// (`--proxy-path /ts` with a proxy that strips it): the page is reached as
+// `<prefix>/` or `<prefix>/<id>/<file>`, so `./` or `../` reaches
+// `<prefix>/scripts/`. Every server-served download template sits two levels
+// deep. `404.html` can be served at any depth (GitHub Pages), so it keeps
+// root-absolute URLs. The demo pages sit at the top and keep `./`.
+function rewriteAssetUrls(source: string | Uint8Array, to: string): string {
+  return String(source).replaceAll(/((?:src|href)=")\.\/((?:scripts|styles)\/)/g, `$1${to}$2`);
+}
+
 function transferShTemplates(): Plugin {
   return {
     name: 'transfer-sh-templates',
@@ -21,6 +32,9 @@ function transferShTemplates(): Plugin {
         if (source?.type !== 'asset') {
           throw new Error('download.html was not emitted; cannot create transfer.sh templates');
         }
+        source.source = rewriteAssetUrls(source.source, '../');
+        const notFound = Object.hasOwn(bundle, '404.html') ? bundle['404.html'] : undefined;
+        if (notFound?.type === 'asset') notFound.source = rewriteAssetUrls(notFound.source, '/');
         for (const name of SERVER_DOWNLOAD_TEMPLATES) {
           this.emitFile({
             type: 'asset',
@@ -36,6 +50,7 @@ function transferShTemplates(): Plugin {
 const __dirname = import.meta.dirname;
 
 export default defineConfig({
+  base: './',
   plugins: [react(), tailwindcss(), transferShTemplates()],
   root: 'src',
   publicDir: '../public',

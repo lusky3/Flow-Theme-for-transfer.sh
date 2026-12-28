@@ -100,4 +100,37 @@ describe('MarkdownPreview', () => {
       expect(link).toHaveAttribute('href', 'https://github.com');
     });
   });
+
+  async function renderMarkdown(md: string) {
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      text: () => Promise.resolve(md),
+    } as Response);
+    const { container } = render(<MarkdownPreview url="https://example.com/readme.md" />);
+    await waitFor(() => expect(container.querySelector('article')).not.toBeNull());
+    return container.querySelector('article') as HTMLElement;
+  }
+
+  it('keeps backticks and markup inside fenced code untouched', async () => {
+    const article = await renderMarkdown(
+      '```js\nconst s = `hi ${name}`;\n# not a heading\n*not em*\n```\n\nand `inline` too'
+    );
+    const pre = article.querySelector('pre code') as HTMLElement;
+    expect(pre.textContent).toBe('const s = `hi ${name}`;\n# not a heading\n*not em*\n');
+    expect(article.querySelector('h1')).toBeNull();
+    expect(article.querySelector('em')).toBeNull();
+    expect(article.textContent).toContain('and inline too');
+  });
+
+  it('renders task list items as real checkboxes', async () => {
+    const article = await renderMarkdown('- [ ] todo\n- [x] done');
+    const boxes = article.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0].checked).toBe(false);
+    expect(boxes[1].checked).toBe(true);
+    expect(boxes[0].disabled).toBe(true);
+    expect(boxes[0].className).toContain('w-4');
+    expect(article.textContent).toContain('todo');
+    expect(article.textContent).not.toContain('[ ]');
+  });
 });
