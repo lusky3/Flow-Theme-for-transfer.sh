@@ -18,7 +18,7 @@ function toggleTheme() {
 // GitHub API Integration
 async function fetchGitHubData() {
   try {
-    const response = await fetch('https://api.github.com/repos/lusky3/transfer.sh-web');
+    const response = await fetch('https://api.github.com/repos/lusky3/Flow-Theme-for-transfer.sh');
     const data = await response.json();
     
     // Update stars
@@ -28,7 +28,7 @@ async function fetchGitHubData() {
     }
     
     // Fetch latest release
-    const releaseResponse = await fetch('https://api.github.com/repos/lusky3/transfer.sh-web/releases/latest');
+    const releaseResponse = await fetch('https://api.github.com/repos/lusky3/Flow-Theme-for-transfer.sh/releases/latest');
     const releaseData = await releaseResponse.json();
     
     const versionElement = document.getElementById('latest-version');

@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:ci": "vitest run --coverage --reporter=junit --outputFile=test-results.xml",
+    "test:automation": "node --test scripts/merge-gate.test.js",
     "test:pages": "cd docs && npm test",
     "lint": "oxlint src/",
     "lint:fix": "oxlint src/ --fix",
@@ -31,7 +32,6 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@codecov/rollup-plugin": "^2.0.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",

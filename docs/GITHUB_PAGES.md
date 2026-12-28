@@ -16,7 +16,7 @@ Complete guide for customizing, testing, and deploying the Flow showcase site.
 
 ### Typography
 
-- Font: Inter (Google Fonts)
+- Font: System sans-serif stack
 - Responsive breakpoints: Mobile (<768px), Tablet (768-1024px), Desktop (>1024px)
 
 ## 🔧 Customization
@@ -46,8 +46,8 @@ Edit `index.html`:
 Auto-fetches from:
 
 ```javascript
-https://api.github.com/repos/lusky3/transfer.sh-web
-https://api.github.com/repos/lusky3/transfer.sh-web/releases/latest
+https://api.github.com/repos/lusky3/Flow-Theme-for-transfer.sh
+https://api.github.com/repos/lusky3/Flow-Theme-for-transfer.sh/releases/latest
 ```
 
 ## 🧪 Testing
@@ -65,7 +65,7 @@ npm run build         # Build application first
 npm run screenshots   # Generate light/dark mode screenshots
 ```
 
-Creates `docs/screenshot-{light,dark}.png` for the demo section.
+Creates `docs/screenshots/screenshot-*.png` for the screenshots section.
 
 ## 🚢 Deployment
 
@@ -95,24 +95,16 @@ git add docs/ && git commit -m "Update site" && git push
 
 ## ♿ Accessibility
 
-WCAG 2.1 AA compliant:
+Implemented accessibility practices:
 
-- Semantic HTML5 elements
-- ARIA labels on interactive elements
-- Keyboard navigation support
-- Color contrast ratios meet standards
-- Focus indicators visible
-
-Test with: axe DevTools, WAVE, Lighthouse
+- Semantic HTML elements
+- ARIA labels on interactive controls
+- Keyboard navigation support in the screenshot lightbox
+- Visible focus and hover states
 
 ## 📊 Performance
 
-- First Contentful Paint: <1s
-- Time to Interactive: <2s
-- Lighthouse Score: 95+
-- Bundle Size: ~3KB JS (gzipped)
-
-Optimizations: Minimal JS, CSS Grid/Custom Properties, Intersection Observer animations
+Optimizations: Static HTML/CSS/JS with no framework overhead, lazy-loaded screenshots, CSS Grid/Custom Properties, and Intersection Observer animations.
 
 ## 🌐 Browser Support
 
@@ -131,4 +123,4 @@ Guidelines: Maintain accessibility, keep JS minimal, test multiple browsers, opt
 
 ---
 
-**Live**: <https://lusky3.github.io/transfer.sh-web/> | **License**: MIT
+**Live**: <https://lusky3.github.io/Flow-Theme-for-transfer.sh/> | **License**: MIT

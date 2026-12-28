@@ -10,7 +10,7 @@
 
 ## ✨ What is Flow?
 
-Flow is a stunning, modern GitHub Pages showcase and web interface theme for transfer.sh-web. It provides a beautiful, professional landing page that demonstrates the power and elegance of the transfer.sh file sharing service.
+Flow is a modern GitHub Pages showcase and web interface theme for transfer.sh. It provides a landing page that showcases the Flow web interface for the transfer.sh file sharing service.
 
 ## 🎯 Design Philosophy
 
@@ -43,8 +43,8 @@ Flow embodies the concept of seamless, effortless file sharing - like water flow
 
 ### Typography
 
-- **Font Family**: Inter (Google Fonts)
-- **Headings**: Bold, large, impactful
+- **Font Family**: System sans-serif stack (`ui-sans-serif`, `system-ui`, `-apple-system`, `BlinkMacSystemFont`, `Segoe UI`, `Roboto`, `Helvetica Neue`, `Arial`, `sans-serif`)
+- **Headings**: Bold, large, high-contrast
 - **Body**: Clean, readable, 1.6 line height
 
 ### Design Elements
@@ -97,7 +97,7 @@ python3 -m http.server 8000
 1. Enable GitHub Pages in repository settings
 2. Set source to "GitHub Actions"
 3. Push to main branch
-4. Visit: <https://lusky3.github.io/transfer.sh-web/>
+4. Visit: <https://lusky3.github.io/Flow-Theme-for-transfer.sh/>
 
 ## 🎨 Customization
 
@@ -132,25 +132,22 @@ The theme name "Flow" appears in:
 
 ## 📊 Performance
 
-- **Bundle Size**: ~3KB JS (gzipped)
-- **First Paint**: < 1s
-- **Interactive**: < 2s
-- **Lighthouse**: 95+ score
+- Plain static HTML, CSS, and vanilla JavaScript with no frontend framework bundle on the showcase page
+- Lazy-loaded screenshot images (`loading="lazy"`)
+- CSS custom properties and Intersection Observer animations
 
 ## ♿ Accessibility
 
-- WCAG 2.1 AA compliant
-- Semantic HTML5
-- ARIA labels
-- Keyboard navigation
-- Screen reader friendly
+- Semantic HTML elements (`nav`, `section`, `footer`)
+- ARIA labels on interactive controls (theme toggle and screenshot lightbox)
+- Keyboard navigation (`Escape`, `ArrowLeft`, `ArrowRight`) in the screenshot lightbox
 
-## 🧪 Quality Metrics
+## 🧪 Quality Checks
 
-- **Tests**: 10/10 passing (100%)
-- **Validation**: 15 checks passed
-- **Browser Support**: Chrome 90+, Firefox 88+, Safari 14+
-- **Mobile**: Fully responsive
+- **Tests**: `npm run test:pages`
+- **Validation**: `npm run validate:pages`
+- **Browser Support**: Modern evergreen browsers (Chrome, Firefox, Safari, Edge)
+- **Mobile**: Responsive layout
 
 ## 📱 Responsive Breakpoints
 
@@ -180,18 +177,15 @@ The theme name "Flow" appears in:
 
 ## 🔗 Links
 
-- **Live Demo**: <https://lusky3.github.io/transfer.sh-web/>
-- **Repository**: <https://github.com/lusky3/transfer.sh-web>
-- **Documentation**: See GITHUB_PAGES.md
-- **Setup Guide**: See docs/SETUP.md
+- **Live Demo**: <https://lusky3.github.io/Flow-Theme-for-transfer.sh/>
+- **Repository**: <https://github.com/lusky3/Flow-Theme-for-transfer.sh>
+- **Documentation**: See [GITHUB_PAGES.md](GITHUB_PAGES.md)
 
 ## 🤝 Contributing
 
 Flow is open source and welcomes contributions:
 
-- Report bugs via GitHub Issues
-- Submit pull requests for improvements
-- Share feedback and suggestions
+- Submit pull requests for bug fixes, documentation updates, and improvements
 
 ## 📄 License
 
@@ -200,9 +194,8 @@ MIT License - Free to use, modify, and distribute
 ## 🙏 Credits
 
 - **Icons**: Lucide Icons (inline SVG)
-- **Fonts**: Inter by Rasmus Andersson
 - **Colors**: Tailwind CSS color system
-- **Built with**: React 19, Vite 7, Tailwind CSS 4, TypeScript 5
+- **Built with**: React 19, Vite 8, Tailwind CSS 4, TypeScript 7
 
 ## 🌟 Why "Flow"?
 
