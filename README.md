@@ -37,8 +37,8 @@ Modern web frontend for [transfer.sh](https://github.com/dutchcoders/transfer.sh
 
 ## Tech Stack
 
-- React 19 + TypeScript
-- Vite 7
+- React 19 + TypeScript 7
+- Vite 8
 - Tailwind CSS 4
 
 ## Development
@@ -57,7 +57,7 @@ npm run build
 npm run preview
 
 # End-to-end test against a real transfer.sh binary (needs `npx playwright install chromium`)
-TRANSFERSH_BIN=/path/to/transfersh npm run build && npm run test:e2e
+npm run build && TRANSFERSH_BIN=/path/to/transfersh npm run test:e2e
 ```
 
 ## Testing with Docker
