@@ -116,7 +116,8 @@ export function isTextKind(kind: PreviewKind): boolean {
  * transfer.sh builds `.URL` from the decoded file name, so a name containing
  * `#`, `?` or `%` yields a broken URL (`/token/a#b.txt` points at `/token/a`).
  * The page itself is served from the correct, encoded address, so prefer that
- * when its last path segment decodes to the file name.
+ * when its last path segment decodes to the file name. The result is a
+ * same-origin path (no scheme), which also works for plain-http installs.
  */
 export function resolveDownloadUrl(
   config: Pick<DownloadConfig, 'filename' | 'downloadUrl'>
@@ -125,7 +126,7 @@ export function resolveDownloadUrl(
   if (!loc || !/^https?:$/.test(loc.protocol)) return config.downloadUrl;
   const last = loc.pathname.split('/').pop() ?? '';
   try {
-    if (decodeURIComponent(last) === config.filename) return loc.origin + loc.pathname;
+    if (decodeURIComponent(last) === config.filename) return loc.pathname;
   } catch {
     // malformed escape: fall back to the server-provided URL
   }

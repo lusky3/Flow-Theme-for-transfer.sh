@@ -30,6 +30,7 @@ export function DownloadPage() {
   useTheme();
   const config = getConfig<DownloadConfig>();
   const downloadUrl = resolveDownloadUrl(config);
+  const absoluteUrl = new URL(downloadUrl, globalThis.location.href).href;
   const [copied, setCopied] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionToken, setDeletionToken] = useState('');
@@ -38,7 +39,7 @@ export function DownloadPage() {
   );
 
   const handleCopy = async () => {
-    if (!(await copyText(downloadUrl))) return;
+    if (!(await copyText(absoluteUrl))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

@@ -76,7 +76,7 @@ describe('resolveDownloadUrl', () => {
   it('uses the page address when it matches the file name', () => {
     window.history.pushState({}, '', '/tok/a%23b.txt');
     expect(resolveDownloadUrl({ filename: 'a#b.txt', downloadUrl: 'http://h/tok/a#b.txt' })).toBe(
-      `${window.location.origin}/tok/a%23b.txt`
+      '/tok/a%23b.txt'
     );
   });
   it('falls back to the configured URL otherwise', () => {
