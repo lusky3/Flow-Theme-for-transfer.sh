@@ -37,8 +37,8 @@ Modern web frontend for [transfer.sh](https://github.com/dutchcoders/transfer.sh
 
 ## Tech Stack
 
-- React 19 + TypeScript
-- Vite 7
+- React 19 + TypeScript 7
+- Vite 8
 - Tailwind CSS 4
 
 ## Development

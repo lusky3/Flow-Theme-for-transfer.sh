@@ -1,6 +1,6 @@
 # Flow - GitHub Pages Site
 
-Modern showcase site for transfer.sh-web with dark/light themes, interactive demo, and real-time GitHub stats.
+Modern showcase site for Flow Theme for transfer.sh with dark/light themes, screenshots, and real-time GitHub stats.
 
 ## 🚀 Quick Start
 
@@ -8,7 +8,7 @@ Modern showcase site for transfer.sh-web with dark/light themes, interactive dem
 
 1. **Settings** → **Pages** → Source: **GitHub Actions**
 2. Push to main branch
-3. Visit: <https://lusky3.github.io/transfer.sh-web/>
+3. Visit: <https://lusky3.github.io/Flow-Theme-for-transfer.sh/>
 
 ### View Locally
 
@@ -63,10 +63,10 @@ node validate.js      # Validate site quality (15 checks)
 
 - Dark/light/system theme modes with smooth transitions
 - Real-time GitHub stats (stars, latest version)
-- Interactive browser mockup demo
-- WCAG 2.1 AA accessible, Lighthouse 95+
-- Responsive design, <1s first paint, ~3KB JS
+- Responsive screenshot gallery with lightbox navigation
+- Semantic HTML and ARIA labels on interactive controls
+- Static HTML/CSS and minimal vanilla JavaScript
 
 ---
 
-**Live**: <https://lusky3.github.io/transfer.sh-web/> | **License**: MIT
+**Live**: <https://lusky3.github.io/Flow-Theme-for-transfer.sh/> | **License**: MIT
