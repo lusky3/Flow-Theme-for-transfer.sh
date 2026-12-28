@@ -123,7 +123,7 @@ export function resolveDownloadUrl(
   config: Pick<DownloadConfig, 'filename' | 'downloadUrl'>
 ): string {
   const loc = globalThis.location;
-  if (!loc || !/^https?:$/.test(loc.protocol)) return config.downloadUrl;
+  if (!loc) return config.downloadUrl;
   const last = loc.pathname.split('/').pop() ?? '';
   try {
     if (decodeURIComponent(last) === config.filename) return loc.pathname;
