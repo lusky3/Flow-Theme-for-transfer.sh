@@ -49,6 +49,8 @@ function makeFakeClock(stepMs = 15_000) {
   };
 }
 
+const silentLog = (message) => Boolean(message);
+
 describe('merge-gate', () => {
   describe('resolveRequiredWorkflows', () => {
     it('requires CI and Security only when e2e.yml does not exist', async () => {
@@ -189,7 +191,7 @@ describe('merge-gate', () => {
         maxWaitMs: 600_000,
         sleep: clock.sleep,
         now: clock.now,
-        log: () => {},
+        log: silentLog,
       });
 
       assert.equal(outcome.ok, true);
@@ -242,7 +244,7 @@ describe('merge-gate', () => {
         maxWaitMs: 600_000,
         sleep: clock.sleep,
         now: clock.now,
-        log: () => {},
+        log: silentLog,
       });
 
       assert.equal(outcome.ok, true);
@@ -271,7 +273,7 @@ describe('merge-gate', () => {
         headSha: HEAD_SHA,
         sleep: clock.sleep,
         now: clock.now,
-        log: () => {},
+        log: silentLog,
       });
 
       assert.equal(outcome.ok, false);
@@ -305,7 +307,7 @@ describe('merge-gate', () => {
         headSha: HEAD_SHA,
         sleep: clock.sleep,
         now: clock.now,
-        log: () => {},
+        log: silentLog,
       });
 
       assert.equal(outcome.ok, false);
@@ -347,7 +349,7 @@ describe('merge-gate', () => {
         headSha: HEAD_SHA,
         sleep: clock.sleep,
         now: clock.now,
-        log: () => {},
+        log: silentLog,
       });
 
       assert.equal(outcome.ok, false);
@@ -370,7 +372,7 @@ describe('merge-gate', () => {
         headSha: HEAD_SHA,
         sleep: clock.sleep,
         now: clock.now,
-        log: () => {},
+        log: silentLog,
       });
 
       assert.equal(outcome.ok, false);
@@ -401,7 +403,7 @@ describe('merge-gate', () => {
         maxWaitMs: 300_000,
         sleep: clock.sleep,
         now: clock.now,
-        log: () => {},
+        log: silentLog,
       });
 
       assert.equal(outcome.ok, false);
@@ -440,7 +442,7 @@ describe('merge-gate', () => {
         maxWaitMs: 300_000,
         sleep: clock.sleep,
         now: clock.now,
-        log: () => {},
+        log: silentLog,
       });
 
       assert.equal(outcome.ok, false);
@@ -472,11 +474,52 @@ describe('merge-gate', () => {
         maxWaitMs: 180_000,
         sleep: clock.sleep,
         now: clock.now,
-        log: () => {},
+        log: silentLog,
       });
 
       assert.equal(outcome.ok, false);
       assert.match(outcome.reason, /Timed out after 180s/);
+    });
+
+    it('fails if the overall deadline expires during the final API poll', async () => {
+      let current = 0;
+      const client = {
+        fileExists: async () => false,
+        getPullRequest: async () => makePr(),
+        listWorkflowRuns: async () => {
+          current = 1_200_001;
+          return [
+            makeRun('.github/workflows/ci.yml', { id: 10 }),
+            makeRun('.github/workflows/security.yml', { id: 20 }),
+          ];
+        },
+        listRunJobs: async (_o, _r, runId) =>
+          runId === 10
+            ? [
+                { name: 'build', status: 'completed', conclusion: 'success' },
+                { name: 'Go Verification', status: 'completed', conclusion: 'success' },
+              ]
+            : [
+                { name: 'CodeQL Analysis', status: 'completed', conclusion: 'success' },
+                { name: 'NPM Audit', status: 'completed', conclusion: 'success' },
+              ],
+      };
+
+      const outcome = await waitForMergeGate(client, {
+        owner: 'lusky3',
+        repo: 'Flow-Theme-for-transfer.sh',
+        prNumber: 371,
+        headSha: HEAD_SHA,
+        maxWaitMs: 1_200_000,
+        sleep: async () => {
+          current += 1000;
+        },
+        now: () => current,
+        log: silentLog,
+      });
+
+      assert.equal(outcome.ok, false);
+      assert.match(outcome.reason, /Timed out after 1200s/);
     });
   });
 

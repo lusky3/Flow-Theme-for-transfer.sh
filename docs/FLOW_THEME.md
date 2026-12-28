@@ -144,7 +144,7 @@ The theme name "Flow" appears in:
 
 ## 🧪 Quality Checks
 
-- **Tests**: `cd docs && npm test`
+- **Tests**: `npm run test:pages`
 - **Validation**: `npm run validate:pages`
 - **Browser Support**: Modern evergreen browsers (Chrome, Firefox, Safari, Edge)
 - **Mobile**: Responsive layout

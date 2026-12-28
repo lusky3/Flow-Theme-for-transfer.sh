@@ -33,30 +33,76 @@ export const OPTIONAL_E2E_WORKFLOW = Object.freeze({
 
 const ALLOWED_NON_REQUIRED_JOB_CONCLUSIONS = new Set(['success', 'skipped']);
 
+function defaultLog(message) {
+  process.stdout.write(`${message}\n`);
+}
+
+function isMatchingPullRequestRun(run, workflowPath, headSha) {
+  return (
+    run.path === workflowPath &&
+    run.head_sha === headSha &&
+    run.event === 'pull_request'
+  );
+}
+
+function compareRunsNewestFirst(a, b) {
+  const timeA = a.created_at ? Date.parse(a.created_at) : 0;
+  const timeB = b.created_at ? Date.parse(b.created_at) : 0;
+  if (timeB !== timeA) {
+    return timeB - timeA;
+  }
+  return (b.id ?? 0) - (a.id ?? 0);
+}
+
 /**
  * Pick the most recent pull_request workflow run for a workflow path and SHA.
  */
 export function selectLatestWorkflowRun(runs, workflowPath, headSha) {
-  const matching = runs.filter(
-    (run) =>
-      run.path === workflowPath &&
-      run.head_sha === headSha &&
-      run.event === 'pull_request'
+  const matching = runs.filter((run) =>
+    isMatchingPullRequestRun(run, workflowPath, headSha)
   );
-
   if (matching.length === 0) {
     return null;
   }
-
-  matching.sort((a, b) => {
-    const timeDiff = Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0);
-    if (timeDiff !== 0) {
-      return timeDiff;
-    }
-    return (b.id || 0) - (a.id || 0);
-  });
-
+  matching.sort(compareRunsNewestFirst);
   return matching[0];
+}
+
+function verifyRequiredJobs(workflowSpec, jobs) {
+  for (const requiredJobName of workflowSpec.requiredJobs) {
+    const job = jobs.find((candidate) => candidate.name === requiredJobName);
+    if (!job) {
+      return `Required job "${requiredJobName}" is missing from ${workflowSpec.path}`;
+    }
+    if (job.conclusion !== 'success') {
+      return `Required job "${requiredJobName}" in ${workflowSpec.path} concluded with "${job.conclusion ?? 'null'}"`;
+    }
+  }
+  return null;
+}
+
+function findJobFailureReason(workflowSpec, jobs) {
+  const badJobs = jobs.filter(
+    (job) => !ALLOWED_NON_REQUIRED_JOB_CONCLUSIONS.has(job.conclusion)
+  );
+  if (badJobs.length > 0) {
+    const summary = badJobs
+      .map((job) => `${job.name} (${job.conclusion ?? 'null'})`)
+      .join(', ');
+    return `Non-passing job(s) in ${workflowSpec.path}: ${summary}`;
+  }
+
+  const requiredError = verifyRequiredJobs(workflowSpec, jobs);
+  if (requiredError) {
+    return requiredError;
+  }
+
+  const hasSuccess = jobs.some((job) => job.conclusion === 'success');
+  if (!hasSuccess) {
+    return `Workflow ${workflowSpec.path} had no successful jobs (all jobs skipped)`;
+  }
+
+  return null;
 }
 
 /**
@@ -79,46 +125,15 @@ export function evaluateWorkflowJobs(workflowSpec, jobs) {
     };
   }
 
-  const badJobs = jobs.filter(
-    (job) => !ALLOWED_NON_REQUIRED_JOB_CONCLUSIONS.has(job.conclusion)
-  );
-  if (badJobs.length > 0) {
-    const summary = badJobs
-      .map((job) => `${job.name} (${job.conclusion ?? 'null'})`)
-      .join(', ');
-    return {
-      state: 'failed',
-      reason: `Non-passing job(s) in ${workflowSpec.path}: ${summary}`,
-    };
+  const failureReason = findJobFailureReason(workflowSpec, jobs);
+  if (failureReason) {
+    return { state: 'failed', reason: failureReason };
   }
 
-  for (const requiredJobName of workflowSpec.requiredJobs) {
-    const job = jobs.find((candidate) => candidate.name === requiredJobName);
-    if (!job) {
-      return {
-        state: 'failed',
-        reason: `Required job "${requiredJobName}" is missing from ${workflowSpec.path}`,
-      };
-    }
-    if (job.conclusion !== 'success') {
-      return {
-        state: 'failed',
-        reason: `Required job "${requiredJobName}" in ${workflowSpec.path} concluded with "${job.conclusion ?? 'null'}"`,
-      };
-    }
-  }
-
-  const successfulJobs = jobs.filter((job) => job.conclusion === 'success');
-  if (successfulJobs.length === 0) {
-    return {
-      state: 'failed',
-      reason: `Workflow ${workflowSpec.path} had no successful jobs (all jobs skipped)`,
-    };
-  }
-
+  const successfulCount = jobs.filter((job) => job.conclusion === 'success').length;
   return {
     state: 'passed',
-    reason: `Workflow ${workflowSpec.path} passed (${successfulJobs.length} succeeded, ${jobs.length - successfulJobs.length} skipped)`,
+    reason: `Workflow ${workflowSpec.path} passed (${successfulCount} succeeded, ${jobs.length - successfulCount} skipped)`,
   };
 }
 
@@ -166,9 +181,8 @@ export function evaluateWorkflowStatus({
     };
   }
 
-  const jobEval = evaluateWorkflowJobs(workflowSpec, jobs);
   return {
-    ...jobEval,
+    ...evaluateWorkflowJobs(workflowSpec, jobs),
     runId: run.id,
   };
 }
@@ -200,142 +214,205 @@ export function validatePullRequest(pr, { headSha, requireDependabot = true }) {
   if (!pr) {
     return { ok: false, reason: 'Pull request not found' };
   }
-  if (pr.state !== 'open') {
-    return { ok: false, reason: `Pull request is not open (state: ${pr.state})` };
+
+  const checks = [
+    [pr.state !== 'open', `Pull request is not open (state: ${pr.state})`],
+    [Boolean(pr.merged), 'Pull request is already merged'],
+    [Boolean(pr.draft), 'Pull request is a draft'],
+    [
+      pr.head?.sha !== headSha,
+      `Pull request head SHA changed (expected ${headSha}, actual ${pr.head?.sha ?? 'unknown'})`,
+    ],
+    [
+      requireDependabot && pr.user?.login !== 'dependabot[bot]',
+      `Pull request author is "${pr.user?.login ?? 'unknown'}", expected "dependabot[bot]"`,
+    ],
+  ];
+
+  const failed = checks.find(([isInvalid]) => isInvalid);
+  return failed ? { ok: false, reason: failed[1] } : { ok: true };
+}
+
+async function evaluateAllRequiredWorkflows(
+  client,
+  { owner, repo, headSha, requiredWorkflows, elapsedMs, missingGraceMs }
+) {
+  const runs = await client.listWorkflowRuns(owner, repo, headSha);
+  const results = [];
+
+  for (const workflowSpec of requiredWorkflows) {
+    const latestRun = selectLatestWorkflowRun(runs, workflowSpec.path, headSha);
+    const shouldLoadJobs =
+      latestRun !== null &&
+      latestRun.status === 'completed' &&
+      latestRun.conclusion === 'success';
+    const jobs = shouldLoadJobs ? await client.listRunJobs(owner, repo, latestRun.id) : [];
+
+    const evaluation = evaluateWorkflowStatus({
+      workflowSpec,
+      runs,
+      jobs,
+      headSha,
+      elapsedMs,
+      missingGraceMs,
+    });
+    results.push({ path: workflowSpec.path, ...evaluation });
   }
-  if (pr.merged) {
-    return { ok: false, reason: 'Pull request is already merged' };
+
+  return results;
+}
+
+function summarizePollResults(results, { elapsedMs, maxWaitMs, log }) {
+  const failed = results.filter((r) => r.state === 'failed');
+  if (failed.length > 0) {
+    const reason = failed.map((r) => r.reason).join('; ');
+    log(`Merge gate failed: ${reason}`);
+    return { done: true, outcome: { ok: false, reason, results } };
   }
-  if (pr.draft) {
-    return { ok: false, reason: 'Pull request is a draft' };
+
+  const pending = results.filter((r) => r.state === 'pending');
+  if (elapsedMs >= maxWaitMs) {
+    const detail =
+      pending.length > 0
+        ? pending.map((r) => r.reason).join('; ')
+        : 'deadline elapsed before gate completion';
+    const reason = `Timed out after ${Math.round(maxWaitMs / 1000)}s waiting for checks: ${detail}`;
+    log(`Merge gate failed: ${reason}`);
+    return { done: true, outcome: { ok: false, reason, results } };
   }
-  if (pr.head?.sha !== headSha) {
+
+  if (pending.length === 0) {
+    for (const result of results) {
+      log(`PASS: ${result.reason}`);
+    }
+    return { done: true, outcome: { ok: true, reason: 'All required checks passed', results } };
+  }
+
+  log(`[${Math.round(elapsedMs / 1000)}s] Waiting: ${pending.map((r) => r.reason).join(' | ')}`);
+  return { done: false, outcome: null };
+}
+
+async function runSinglePoll(client, state) {
+  const pr = await client.getPullRequest(state.owner, state.repo, state.prNumber);
+  const prCheck = validatePullRequest(pr, {
+    headSha: state.headSha,
+    requireDependabot: state.requireDependabot,
+  });
+  if (!prCheck.ok) {
+    state.log(`Merge gate aborted: ${prCheck.reason}`);
+    return { done: true, outcome: { ok: false, reason: prCheck.reason, results: [] } };
+  }
+
+  const results = await evaluateAllRequiredWorkflows(client, {
+    owner: state.owner,
+    repo: state.repo,
+    headSha: state.headSha,
+    requiredWorkflows: state.requiredWorkflows,
+    elapsedMs: state.now() - state.startTime,
+    missingGraceMs: state.missingGraceMs,
+  });
+
+  return summarizePollResults(results, {
+    elapsedMs: state.now() - state.startTime,
+    maxWaitMs: state.maxWaitMs,
+    log: state.log,
+  });
+}
+
+function buildGateState(options, requiredWorkflows, startTime) {
+  return {
+    owner: options.owner,
+    repo: options.repo,
+    prNumber: options.prNumber,
+    headSha: options.headSha,
+    requireDependabot: options.requireDependabot ?? true,
+    requiredWorkflows,
+    startTime,
+    missingGraceMs: options.missingGraceMs ?? 120_000,
+    maxWaitMs: options.maxWaitMs ?? 1_200_000,
+    now: options.now ?? (() => Date.now()),
+    log: options.log ?? defaultLog,
+  };
+}
+
+function buildErrorOutcome(error, consecutiveErrors, maxConsecutiveErrors, elapsedMs, maxWaitMs, log) {
+  const message = error instanceof Error ? error.message : String(error);
+  log(`API error (${consecutiveErrors}/${maxConsecutiveErrors}): ${message}`);
+  if (consecutiveErrors >= maxConsecutiveErrors || elapsedMs >= maxWaitMs) {
     return {
       ok: false,
-      reason: `Pull request head SHA changed (expected ${headSha}, actual ${pr.head?.sha ?? 'unknown'})`,
+      reason: `GitHub API error prevented check verification: ${message}`,
+      results: [],
     };
   }
-  if (requireDependabot && pr.user?.login !== 'dependabot[bot]') {
-    return {
-      ok: false,
-      reason: `Pull request author is "${pr.user?.login ?? 'unknown'}", expected "dependabot[bot]"`,
-    };
-  }
-  return { ok: true };
+  return null;
 }
 
 /**
  * Poll GitHub Actions until all required checks succeed or the gate fails.
  */
-export async function waitForMergeGate(
-  client,
-  {
-    owner,
-    repo,
-    prNumber,
-    headSha,
-    baseRef = 'main',
-    requireDependabot = true,
-    pollIntervalMs = 15_000,
-    missingGraceMs = 120_000,
-    maxWaitMs = 1_200_000,
-    maxConsecutiveErrors = 3,
-    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    now = () => Date.now(),
-    log = (msg) => console.log(msg),
-  }
-) {
+export async function waitForMergeGate(client, options) {
+  const now = options.now ?? (() => Date.now());
+  const log = options.log ?? defaultLog;
+  const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const pollIntervalMs = options.pollIntervalMs ?? 15_000;
+  const maxConsecutiveErrors = options.maxConsecutiveErrors ?? 3;
   const startTime = now();
+
   const requiredWorkflows = await resolveRequiredWorkflows(client, {
-    owner,
-    repo,
-    headSha,
-    baseRef,
+    owner: options.owner,
+    repo: options.repo,
+    headSha: options.headSha,
+    baseRef: options.baseRef ?? 'main',
   });
 
   log(
-    `Required workflows for ${owner}/${repo}#${prNumber} (${headSha.slice(0, 12)}): ` +
+    `Required workflows for ${options.owner}/${options.repo}#${options.prNumber} (${options.headSha.slice(0, 12)}): ` +
       requiredWorkflows.map((w) => w.path).join(', ')
   );
 
+  const state = buildGateState(options, requiredWorkflows, startTime);
   let consecutiveErrors = 0;
+  let finalOutcome = null;
 
-  while (true) {
-    const elapsedMs = now() - startTime;
-
+  while (finalOutcome === null) {
     try {
-      const pr = await client.getPullRequest(owner, repo, prNumber);
-      const prCheck = validatePullRequest(pr, { headSha, requireDependabot });
-      if (!prCheck.ok) {
-        log(`Merge gate aborted: ${prCheck.reason}`);
-        return { ok: false, reason: prCheck.reason, results: [] };
-      }
-
-      const runs = await client.listWorkflowRuns(owner, repo, headSha);
-      const results = [];
-
-      for (const workflowSpec of requiredWorkflows) {
-        const latestRun = selectLatestWorkflowRun(runs, workflowSpec.path, headSha);
-        let jobs = [];
-        if (latestRun && latestRun.status === 'completed' && latestRun.conclusion === 'success') {
-          jobs = await client.listRunJobs(owner, repo, latestRun.id);
-        }
-
-        const evaluation = evaluateWorkflowStatus({
-          workflowSpec,
-          runs,
-          jobs,
-          headSha,
-          elapsedMs,
-          missingGraceMs,
-        });
-        results.push({ path: workflowSpec.path, ...evaluation });
-      }
-
+      const step = await runSinglePoll(client, state);
       consecutiveErrors = 0;
-
-      const failed = results.filter((r) => r.state === 'failed');
-      if (failed.length > 0) {
-        const reason = failed.map((r) => r.reason).join('; ');
-        log(`Merge gate failed: ${reason}`);
-        return { ok: false, reason, results };
-      }
-
-      const pending = results.filter((r) => r.state === 'pending');
-      if (pending.length === 0) {
-        for (const result of results) {
-          log(`PASS: ${result.reason}`);
-        }
-        return { ok: true, reason: 'All required checks passed', results };
-      }
-
-      if (elapsedMs >= maxWaitMs) {
-        const summary = pending.map((r) => r.reason).join('; ');
-        const reason = `Timed out after ${Math.round(maxWaitMs / 1000)}s waiting for checks: ${summary}`;
-        log(`Merge gate failed: ${reason}`);
-        return { ok: false, reason, results };
-      }
-
-      log(
-        `[${Math.round(elapsedMs / 1000)}s] Waiting: ` +
-          pending.map((r) => r.reason).join(' | ')
-      );
+      finalOutcome = step.done ? step.outcome : null;
     } catch (error) {
       consecutiveErrors += 1;
-      const message = error instanceof Error ? error.message : String(error);
-      log(`API error (${consecutiveErrors}/${maxConsecutiveErrors}): ${message}`);
-
-      if (consecutiveErrors >= maxConsecutiveErrors || elapsedMs >= maxWaitMs) {
-        return {
-          ok: false,
-          reason: `GitHub API error prevented check verification: ${message}`,
-          results: [],
-        };
-      }
+      finalOutcome = buildErrorOutcome(
+        error,
+        consecutiveErrors,
+        maxConsecutiveErrors,
+        now() - startTime,
+        state.maxWaitMs,
+        log
+      );
     }
 
-    await sleep(pollIntervalMs);
+    if (finalOutcome === null) {
+      await sleep(pollIntervalMs);
+    }
   }
+
+  return finalOutcome;
+}
+
+async function fetchAllPages(fetchPage) {
+  const items = [];
+  let page = 1;
+  let hasMore = true;
+
+  while (hasMore) {
+    const { batch, totalCount } = await fetchPage(page);
+    items.push(...batch);
+    hasMore = batch.length >= 100 && items.length < totalCount;
+    page += 1;
+  }
+
+  return items;
 }
 
 /**
@@ -374,51 +451,45 @@ export function createGitHubClient({
 
   return {
     async fileExists(owner, repo, filePath, ref) {
+      const encodedOwner = encodeURIComponent(owner);
+      const encodedRepo = encodeURIComponent(repo);
       const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
       const encodedRef = encodeURIComponent(ref);
       const data = await requestJson(
-        `/repos/${owner}/${repo}/contents/${encodedPath}?ref=${encodedRef}`,
+        `/repos/${encodedOwner}/${encodedRepo}/contents/${encodedPath}?ref=${encodedRef}`,
         { allow404: true }
       );
       return data !== null;
     },
 
     async getPullRequest(owner, repo, prNumber) {
-      return requestJson(`/repos/${owner}/${repo}/pulls/${prNumber}`);
+      const encodedOwner = encodeURIComponent(owner);
+      const encodedRepo = encodeURIComponent(repo);
+      return requestJson(`/repos/${encodedOwner}/${encodedRepo}/pulls/${encodeURIComponent(prNumber)}`);
     },
 
     async listWorkflowRuns(owner, repo, headSha) {
-      const allRuns = [];
-      let page = 1;
-      while (true) {
+      const encodedOwner = encodeURIComponent(owner);
+      const encodedRepo = encodeURIComponent(repo);
+      const encodedSha = encodeURIComponent(headSha);
+      return fetchAllPages(async (page) => {
         const data = await requestJson(
-          `/repos/${owner}/${repo}/actions/runs?head_sha=${encodeURIComponent(headSha)}&event=pull_request&per_page=100&page=${page}`
+          `/repos/${encodedOwner}/${encodedRepo}/actions/runs?head_sha=${encodedSha}&event=pull_request&per_page=100&page=${page}`
         );
-        const batch = data.workflow_runs || [];
-        allRuns.push(...batch);
-        if (batch.length < 100 || allRuns.length >= (data.total_count || 0)) {
-          break;
-        }
-        page += 1;
-      }
-      return allRuns;
+        return { batch: data.workflow_runs || [], totalCount: data.total_count || 0 };
+      });
     },
 
     async listRunJobs(owner, repo, runId) {
-      const allJobs = [];
-      let page = 1;
-      while (true) {
+      const encodedOwner = encodeURIComponent(owner);
+      const encodedRepo = encodeURIComponent(repo);
+      const encodedRunId = encodeURIComponent(runId);
+      return fetchAllPages(async (page) => {
         const data = await requestJson(
-          `/repos/${owner}/${repo}/actions/runs/${runId}/jobs?per_page=100&page=${page}`
+          `/repos/${encodedOwner}/${encodedRepo}/actions/runs/${encodedRunId}/jobs?filter=latest&per_page=100&page=${page}`
         );
-        const batch = data.jobs || [];
-        allJobs.push(...batch);
-        if (batch.length < 100 || allJobs.length >= (data.total_count || 0)) {
-          break;
-        }
-        page += 1;
-      }
-      return allJobs;
+        return { batch: data.jobs || [], totalCount: data.total_count || 0 };
+      });
     },
   };
 }
@@ -434,39 +505,42 @@ function parsePositiveNumber(raw, fallback) {
   return value;
 }
 
-async function main() {
-  const repository = process.env.GITHUB_REPOSITORY || '';
-  const [owner, repo] = repository.split('/');
-  const prNumber = Number(process.env.PR_NUMBER);
-  const headSha = process.env.HEAD_SHA || '';
-  const baseRef = process.env.BASE_REF || 'main';
-  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
-
-  if (!owner || !repo || !Number.isInteger(prNumber) || prNumber <= 0 || !headSha) {
-    console.error(
+function assertRequiredCliFields(fields) {
+  const missing = [fields.owner, fields.repo, fields.headSha, fields.token].some((val) => !val);
+  const validPr = Number.isInteger(fields.prNumber) && fields.prNumber > 0;
+  if (missing || !validPr) {
+    throw new Error(
       'Required environment variables: GITHUB_REPOSITORY (owner/repo), PR_NUMBER, HEAD_SHA, GH_TOKEN'
     );
-    process.exit(1);
   }
+}
 
-  const pollIntervalMs = parsePositiveNumber(process.env.POLL_INTERVAL_SECONDS, 15) * 1000;
-  const missingGraceMs = parsePositiveNumber(process.env.MISSING_GRACE_SECONDS, 120) * 1000;
-  const maxWaitMs = parsePositiveNumber(process.env.MAX_WAIT_SECONDS, 1200) * 1000;
-  const requireDependabot = process.env.REQUIRE_DEPENDABOT !== 'false';
+export function parseCliConfig(env) {
+  const [owner, repo] = (env.GITHUB_REPOSITORY || '').split('/');
+  const prNumber = Number(env.PR_NUMBER);
+  const headSha = env.HEAD_SHA || '';
+  const token = env.GH_TOKEN || env.GITHUB_TOKEN || '';
 
-  const client = createGitHubClient({ token });
-  const outcome = await waitForMergeGate(client, {
+  assertRequiredCliFields({ owner, repo, prNumber, headSha, token });
+
+  return {
     owner,
     repo,
     prNumber,
     headSha,
-    baseRef,
-    requireDependabot,
-    pollIntervalMs,
-    missingGraceMs,
-    maxWaitMs,
-  });
+    baseRef: env.BASE_REF || 'main',
+    token,
+    pollIntervalMs: parsePositiveNumber(env.POLL_INTERVAL_SECONDS, 15) * 1000,
+    missingGraceMs: parsePositiveNumber(env.MISSING_GRACE_SECONDS, 120) * 1000,
+    maxWaitMs: parsePositiveNumber(env.MAX_WAIT_SECONDS, 1200) * 1000,
+    requireDependabot: env.REQUIRE_DEPENDABOT !== 'false',
+  };
+}
 
+async function main() {
+  const config = parseCliConfig(process.env);
+  const client = createGitHubClient({ token: config.token });
+  const outcome = await waitForMergeGate(client, config);
   if (!outcome.ok) {
     process.exit(1);
   }
@@ -474,7 +548,8 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
-    console.error(error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`${message}\n`);
     process.exit(1);
   });
 }
