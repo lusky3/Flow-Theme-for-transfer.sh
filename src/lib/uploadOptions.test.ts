@@ -3,7 +3,7 @@ import { validateLimits, hasErrors, toLimits, describeLimits } from './uploadOpt
 
 describe('uploadOptions', () => {
   it('accepts empty and whole numbers', () => {
-    expect(hasErrors(validateLimits({ days: '', downloads: '  ' }))).toBe(false);
+    expect(hasErrors(validateLimits({ days: '', downloads: ' 3 ' }))).toBe(false);
     expect(hasErrors(validateLimits({ days: '1', downloads: '1000000' }))).toBe(false);
   });
 
@@ -11,6 +11,11 @@ describe('uploadOptions', () => {
     const e = validateLimits({ days: '0', downloads: '3' });
     expect(e.days).toBeDefined();
     expect(e.downloads).toBeUndefined();
+  });
+
+  it.each(['   ', '\t'])('rejects a field with only whitespace (%j)', (blank) => {
+    expect(validateLimits({ days: blank, downloads: '' }).days).toBeDefined();
+    expect(validateLimits({ days: '', downloads: blank }).downloads).toBeDefined();
   });
 
   it('converts only the filled fields', () => {

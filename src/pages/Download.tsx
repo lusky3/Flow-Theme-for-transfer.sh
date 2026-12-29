@@ -97,6 +97,24 @@ function DecryptedView({ decrypted, filename }: DecryptedViewProps) {
   return <SafePreview kind={shown} url={url} filename={filename} type={type} />;
 }
 
+interface PreviewPlan {
+  readonly kind: PreviewKind;
+  readonly size: number;
+  readonly tooLarge: boolean;
+  readonly sniff: boolean;
+  /** True when showing the preview makes a GET of the file, which the server counts. */
+  readonly fetchesFile: boolean;
+}
+
+/** What the preview of this file needs. Shared by renderPreview and the loaded-content check. */
+function planPreview(config: DownloadConfig): PreviewPlan {
+  const kind = resolvePreviewKind(config);
+  const size = Number.parseInt(config.contentLength, 10);
+  const tooLarge = isTextKind(kind) && size > MAX_TEXT_PREVIEW_BYTES;
+  const sniff = shouldSniffText(config) && size <= MAX_TEXT_PREVIEW_BYTES;
+  return { kind, size, tooLarge, sniff, fetchesFile: kind !== 'generic' || sniff };
+}
+
 function plural(n: string, one: string, many: string): string {
   return `${n} ${n === '1' ? one : many}`;
 }
@@ -219,6 +237,8 @@ export function DownloadPage() {
 
       if (response.ok) {
         setDeleteStatus('success');
+        // The file is gone now: read the limits again so the notice says so.
+        refresh();
       } else {
         setDeleteStatus('error');
       }
@@ -257,10 +277,10 @@ export function DownloadPage() {
   };
 
   const gone = limits.status === 'gone';
+  const plan = planPreview(config);
 
   const renderPreview = () => {
-    const kind = resolvePreviewKind(config);
-    const size = Number.parseInt(config.contentLength, 10);
+    const { kind, size, tooLarge, sniff, fetchesFile } = plan;
 
     // A file with a password is not fetched until it is decrypted. The size of the
     // encrypted file says nothing about the decrypted one, which is checked in DecryptedView.
@@ -268,7 +288,7 @@ export function DownloadPage() {
       return decrypted ? <DecryptedView decrypted={decrypted} filename={config.filename} /> : null;
     }
 
-    if (isTextKind(kind) && size > MAX_TEXT_PREVIEW_BYTES) {
+    if (tooLarge) {
       let sizeLabel = formatBytes(size);
       let limitLabel = formatBytes(MAX_TEXT_PREVIEW_BYTES);
       if (sizeLabel === limitLabel) {
@@ -288,9 +308,7 @@ export function DownloadPage() {
     // the same element in the same place, so it is neither fetched again nor remounted.
     if (gone && !contentLoaded) return null;
 
-    const sniff = shouldSniffText(config) && size <= MAX_TEXT_PREVIEW_BYTES;
     // Every preview below makes at least one GET, which counts as a download.
-    const fetchesFile = kind !== 'generic' || sniff;
     if (!gone) {
       if (fetchesFile && limits.status === 'checking') return <PreviewLoading />;
       if (fetchesFile && limits.status !== 'unlimited' && !previewApproved) {
@@ -325,14 +343,10 @@ export function DownloadPage() {
   };
 
   // True while a preview that fetches the file is mounted (see renderPreview).
-  const previewKind = resolvePreviewKind(config);
-  const previewSize = Number.parseInt(config.contentLength, 10);
-  const textTooLarge = isTextKind(previewKind) && previewSize > MAX_TEXT_PREVIEW_BYTES;
-  const sniffs = shouldSniffText(config) && previewSize <= MAX_TEXT_PREVIEW_BYTES;
   const fetchesNow =
     encrypted !== 'yes' &&
-    !textTooLarge &&
-    (previewKind !== 'generic' || sniffs) &&
+    !plan.tooLarge &&
+    plan.fetchesFile &&
     (limits.status === 'unlimited' || previewApproved) &&
     !gone;
   // Remembered by adjusting state during render, so the next render can keep the content.
