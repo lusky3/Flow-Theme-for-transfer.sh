@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createServer, request as httpRequest } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -15,7 +16,7 @@ export function lanAddress() {
   return null;
 }
 
-export async function startServer() {
+export async function startServer({ port = PORT, extraArgs = [] } = {}) {
   const bin = process.env.TRANSFERSH_BIN;
   if (!bin) throw new Error('Set TRANSFERSH_BIN to a transfer.sh binary');
   const webPath = resolve(process.env.WEB_PATH || 'dist');
@@ -28,9 +29,10 @@ export async function startServer() {
     '--temp-path',
     join(dir, 'tmp'),
     '--listener',
-    `0.0.0.0:${PORT}`,
+    `0.0.0.0:${port}`,
     '--web-path',
     webPath,
+    ...extraArgs,
   ];
   const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
@@ -38,7 +40,7 @@ export async function startServer() {
   child.stderr.on('data', (d) => (log += d));
   for (let i = 0; i < 100; i++) {
     try {
-      const r = await fetch(`http://127.0.0.1:${PORT}/health.html`);
+      const r = await fetch(`http://127.0.0.1:${port}/health.html`);
       if (r.ok) break;
     } catch {
       // not up yet
@@ -64,4 +66,51 @@ export async function putFile(base, name, body, contentType) {
   });
   if (!res.ok) throw new Error(`PUT ${name} -> ${res.status}`);
   return { url: (await res.text()).trim(), deleteUrl: res.headers.get('x-url-delete') };
+}
+
+/**
+ * A reverse proxy that routes only `<prefix>/*` and strips the prefix, like
+ * the nginx/Traefik setups that `--proxy-path` is meant for. Everything
+ * outside the prefix is a 404, so a page that asks for `/scripts/...` fails
+ * the way it does in production.
+ */
+export async function startPrefixProxy({ prefix, targetPort, port }) {
+  const requests = [];
+  const outside = [];
+  const proxy = createServer((req, res) => {
+    requests.push(`${req.method} ${req.url}`);
+    if (req.url !== prefix && !req.url.startsWith(`${prefix}/`)) {
+      outside.push(`${req.method} ${req.url}`);
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('outside the proxy prefix');
+      return;
+    }
+    const upstream = httpRequest(
+      {
+        host: '127.0.0.1',
+        port: targetPort,
+        method: req.method,
+        path: req.url.slice(prefix.length) || '/',
+        headers: req.headers,
+      },
+      (up) => {
+        res.writeHead(up.statusCode ?? 502, up.headers);
+        up.pipe(res);
+      }
+    );
+    upstream.on('error', () => {
+      if (!res.headersSent) res.writeHead(502);
+      res.end();
+    });
+    req.pipe(upstream);
+  });
+  await new Promise((resolveListen) => proxy.listen(port, '0.0.0.0', resolveListen));
+  return {
+    requests,
+    outside,
+    stop() {
+      proxy.closeAllConnections();
+      proxy.close();
+    },
+  };
 }

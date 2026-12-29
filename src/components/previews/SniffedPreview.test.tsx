@@ -1,0 +1,66 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor, act } from '@testing-library/react';
+import { SniffedPreview } from './SniffedPreview';
+
+describe('SniffedPreview', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows text', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      arrayBuffer: () => Promise.resolve(new TextEncoder().encode('hello text').buffer),
+    } as Response);
+    render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
+    await waitFor(() => expect(screen.getByText('hello text')).toBeInTheDocument());
+  });
+
+  it('falls back to the generic card when the request fails', async () => {
+    vi.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
+    render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
+    await waitFor(() => expect(screen.getByText(/Preview not available/)).toBeInTheDocument());
+  });
+
+  it('falls back to the generic card on an error status', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false } as Response);
+    render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
+    await waitFor(() => expect(screen.getByText(/Preview not available/)).toBeInTheDocument());
+  });
+
+  it('makes exactly one request (Max-Downloads counts every GET)', async () => {
+    const spy = vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      arrayBuffer: () => Promise.resolve(new TextEncoder().encode('once only').buffer),
+    } as Response);
+    render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
+    await waitFor(() => expect(screen.getByText('once only')).toBeInTheDocument());
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a response that arrives after unmount', () => {
+    vi.spyOn(global, 'fetch').mockImplementation(() => new Promise<Response>(() => undefined));
+    const { unmount } = render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
+    expect(screen.getByText('Loading...')).toBeInTheDocument();
+    unmount();
+  });
+
+  it('ignores a response that arrives after unmount', async () => {
+    let finish: ((response: Response) => void) | undefined;
+    vi.spyOn(global, 'fetch').mockReturnValue(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      })
+    );
+    const { unmount } = render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
+    unmount();
+    await act(() => {
+      finish?.({
+        ok: true,
+        arrayBuffer: () => Promise.resolve(new TextEncoder().encode('late').buffer),
+      } as Response);
+      return Promise.resolve();
+    });
+    expect(screen.queryByText('late')).toBeNull();
+  });
+});

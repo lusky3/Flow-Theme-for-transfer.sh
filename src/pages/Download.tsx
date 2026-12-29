@@ -7,13 +7,18 @@ import { VideoPreview } from '../components/previews/VideoPreview';
 import { AudioPreview } from '../components/previews/AudioPreview';
 import { CodePreview } from '../components/previews/CodePreview';
 import { MarkdownPreview } from '../components/previews/MarkdownPreview';
+import { SniffedPreview } from '../components/previews/SniffedPreview';
 import { GenericPreview } from '../components/previews/GenericPreview';
 import { getConfig, type DownloadConfig } from '../types/config';
 import { useTheme } from '../hooks/useTheme';
+import { useDownloadLimits } from '../hooks/useDownloadLimits';
+import { PreviewLoading } from '../components/previews/PreviewContainer';
 import { copyText } from '../lib/clipboard';
 import {
   resolvePreviewKind,
+  type PreviewKind,
   resolveDownloadUrl,
+  shouldSniffText,
   isTextKind,
   MAX_TEXT_PREVIEW_BYTES,
 } from '../lib/preview';
@@ -31,6 +36,8 @@ export function DownloadPage() {
   const config = getConfig<DownloadConfig>();
   const downloadUrl = resolveDownloadUrl(config);
   const absoluteUrl = new URL(downloadUrl, globalThis.location.href).href;
+  const limits = useDownloadLimits(downloadUrl);
+  const [previewApproved, setPreviewApproved] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionToken, setDeletionToken] = useState('');
@@ -63,17 +70,61 @@ export function DownloadPage() {
     }
   };
 
+  const renderLimitedNotice = (kind: PreviewKind) => {
+    const player = kind === 'video' || kind === 'audio';
+    const reason =
+      limits.status === 'limited'
+        ? 'This file has a download limit.'
+        : 'Could not check whether this file has a download limit.';
+    return (
+      <output className="block bg-gray-100 dark:bg-gray-900 rounded-lg p-8 text-center text-gray-600 dark:text-gray-400">
+        <span className="block mb-4">
+          {reason}{' '}
+          {player
+            ? 'A player can request the file several times, so there is no preview. Use the Download button to get it.'
+            : 'Loading a preview uses one download.'}
+        </span>
+        {!player && (
+          <button
+            type="button"
+            onClick={() => {
+              setPreviewApproved(true);
+            }}
+            className="btn btn-secondary"
+          >
+            Preview anyway (uses one download)
+          </button>
+        )}
+      </output>
+    );
+  };
+
   const renderPreview = () => {
     const kind = resolvePreviewKind(config);
     const size = Number.parseInt(config.contentLength, 10);
 
     if (isTextKind(kind) && size > MAX_TEXT_PREVIEW_BYTES) {
+      let sizeLabel = formatBytes(size);
+      let limitLabel = formatBytes(MAX_TEXT_PREVIEW_BYTES);
+      if (sizeLabel === limitLabel) {
+        // Rounding hid the difference ("1 MB, limit 1 MB"): show exact bytes.
+        sizeLabel = `${size.toLocaleString('en-US')} bytes`;
+        limitLabel = `${MAX_TEXT_PREVIEW_BYTES.toLocaleString('en-US')} bytes`;
+      }
       return (
         <output className="bg-gray-100 dark:bg-gray-900 rounded-lg p-8 text-center text-gray-600 dark:text-gray-400">
-          This file is too large to preview ({formatBytes(size)}, limit{' '}
-          {formatBytes(MAX_TEXT_PREVIEW_BYTES)}). Use the Download button to get it.
+          This file is too large to preview ({sizeLabel}, limit {limitLabel}). Use the Download
+          button to get it.
         </output>
       );
+    }
+
+    const sniff = shouldSniffText(config) && size <= MAX_TEXT_PREVIEW_BYTES;
+    // Every preview below makes at least one GET, which counts as a download.
+    const fetchesFile = kind !== 'generic' || sniff;
+    if (fetchesFile && limits.status === 'checking') return <PreviewLoading />;
+    if (fetchesFile && limits.status !== 'unlimited' && !previewApproved) {
+      return renderLimitedNotice(kind);
     }
 
     switch (kind) {
@@ -88,6 +139,15 @@ export function DownloadPage() {
       case 'markdown':
         return <MarkdownPreview url={downloadUrl} />;
       default:
+        if (sniff) {
+          return (
+            <SniffedPreview
+              url={downloadUrl}
+              filename={config.filename}
+              contentType={config.contentType}
+            />
+          );
+        }
         return <GenericPreview filename={config.filename} contentType={config.contentType} />;
     }
   };

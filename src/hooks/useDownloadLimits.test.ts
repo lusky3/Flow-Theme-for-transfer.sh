@@ -1,0 +1,81 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
+import { useDownloadLimits } from './useDownloadLimits';
+
+function headResponse(headers: Record<string, string>, ok = true): Response {
+  return { ok, headers: new Headers(headers) } as Response;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('useDownloadLimits', () => {
+  it('sends one HEAD and reports checking until it settles', async () => {
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        headResponse({ 'X-Remaining-Downloads': 'n/a', 'X-Remaining-Days': 'n/a' })
+      );
+    const { result } = renderHook(() => useDownloadLimits('/id/file.md'));
+    expect(result.current.status).toBe('checking');
+    await waitFor(() => expect(result.current.status).toBe('unlimited'));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][1]).toMatchObject({ method: 'HEAD' });
+    expect(result.current.remainingDownloads).toBeNull();
+    expect(result.current.remainingDays).toBeNull();
+  });
+
+  it('reports a numeric limit and the remaining days', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      headResponse({ 'X-Remaining-Downloads': '1', 'X-Remaining-Days': '13' })
+    );
+    const { result } = renderHook(() => useDownloadLimits('/id/file.md'));
+    await waitFor(() => expect(result.current.status).toBe('limited'));
+    expect(result.current.remainingDownloads).toBe('1');
+    expect(result.current.remainingDays).toBe('13');
+  });
+
+  it('treats a missing header as unknown', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(headResponse({}));
+    const { result } = renderHook(() => useDownloadLimits('/id/file.md'));
+    await waitFor(() => expect(result.current.status).toBe('unknown'));
+  });
+
+  it('treats a garbage header as unknown', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      headResponse({ 'X-Remaining-Downloads': 'soon', 'X-Remaining-Days': '-1' })
+    );
+    const { result } = renderHook(() => useDownloadLimits('/id/file.md'));
+    await waitFor(() => expect(result.current.status).toBe('unknown'));
+    expect(result.current.remainingDays).toBeNull();
+  });
+
+  it('treats an error status as unknown even with a header', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      headResponse({ 'X-Remaining-Downloads': 'n/a' }, false)
+    );
+    const { result } = renderHook(() => useDownloadLimits('/id/file.md'));
+    await waitFor(() => expect(result.current.status).toBe('unknown'));
+  });
+
+  it('treats a network failure as unknown', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    const { result } = renderHook(() => useDownloadLimits('/id/file.md'));
+    await waitFor(() => expect(result.current.status).toBe('unknown'));
+  });
+
+  it('returns to checking when the url changes and ignores a stale response', async () => {
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(headResponse({ 'X-Remaining-Downloads': '2' }));
+    const { result, rerender } = renderHook(({ u }) => useDownloadLimits(u), {
+      initialProps: { u: '/a/x' },
+    });
+    await waitFor(() => expect(result.current.status).toBe('limited'));
+    spy.mockResolvedValue(headResponse({ 'X-Remaining-Downloads': 'n/a' }));
+    rerender({ u: '/b/y' });
+    expect(result.current.status).toBe('checking');
+    await waitFor(() => expect(result.current.status).toBe('unlimited'));
+  });
+});
