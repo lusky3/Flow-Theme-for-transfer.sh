@@ -2,8 +2,7 @@
 // "what is left" notice on the download page, on a real transfer.sh server.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { PORT, startServer } from './helpers.mjs';
+import { PORT, launchBrowser, startServer } from './helpers.mjs';
 
 const BASE = `http://127.0.0.1:${PORT}`;
 const HTML = { Accept: 'text/html' };
@@ -13,7 +12,7 @@ let browser;
 
 before(async () => {
   server = await startServer();
-  browser = await chromium.launch({ channel: process.env.E2E_CHROMIUM_CHANNEL || undefined });
+  browser = await launchBrowser();
 });
 
 after(async () => {
