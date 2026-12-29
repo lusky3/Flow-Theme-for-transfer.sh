@@ -21,7 +21,7 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 /** An error message for a password that cannot be sent as is, or undefined when it can. */
 export function validatePassword(password: string): string | undefined {
-  if (password === '') return 'Enter a password.';
+  if (password.length === 0) return 'Enter a password.';
   if (password.length > MAX_PASSWORD_CHARS) {
     return `The password can have at most ${MAX_PASSWORD_CHARS} characters.`;
   }
@@ -57,7 +57,11 @@ export function withEncryptedHint(url: string): string {
 }
 
 export function hasEncryptedHint(hash: string): boolean {
-  return hash === `#${ENCRYPTED_HINT}`;
+  return (
+    hash.startsWith('#') &&
+    hash.length === ENCRYPTED_HINT.length + 1 &&
+    hash.endsWith(ENCRYPTED_HINT)
+  );
 }
 
 /** Quote a value for a POSIX shell. */

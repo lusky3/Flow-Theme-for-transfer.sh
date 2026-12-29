@@ -109,7 +109,7 @@ function createFileUploader(
     xhr.onerror = () => reject(new Error('Upload failed'));
 
     xhr.open('PUT', './' + encodeFileName(file.name), true);
-    if (password !== undefined) {
+    if (typeof password === 'string') {
       xhr.setRequestHeader('X-Encrypt-Password', toHeaderValue(password));
     }
     if (limits.maxDays !== undefined) xhr.setRequestHeader('Max-Days', String(limits.maxDays));
