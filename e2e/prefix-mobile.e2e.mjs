@@ -131,7 +131,11 @@ describe(`behind a path prefix (${PREFIX}, stripped by the proxy)`, () => {
     await page.getByRole('heading', { name: 'a.txt' }).waitFor({ timeout: 10000 });
     await page.getByText('alpha').waitFor();
     const download = await page.getByRole('link', { name: 'Download' }).getAttribute('href');
-    assert.equal(new URL(download, hrefA).pathname, new URL(hrefA).pathname);
+    // the Download link uses /download/ (always the file, never the preview page), under the prefix
+    assert.equal(
+      new URL(download, hrefA).pathname,
+      new URL(hrefA).pathname.replace(`${PREFIX}/`, `${PREFIX}/download/`)
+    );
     assert.equal(await (await fetch(new URL(download, hrefA).href)).text(), 'alpha\n');
 
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
