@@ -3,8 +3,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { chromium } from 'playwright';
-import { startPrefixProxy, startServer } from './helpers.mjs';
+import { startPrefixProxy, startServer, launchBrowser } from './helpers.mjs';
 
 const BACKEND_PORT = Number(process.env.E2E_OPTIONS_BACKEND_PORT || 18086);
 const PROXY_PORT = Number(process.env.E2E_OPTIONS_PROXY_PORT || 18087);
@@ -17,7 +16,7 @@ let browser;
 before(async () => {
   backend = await startServer({ port: BACKEND_PORT, extraArgs: ['--proxy-path', 'ts'] });
   proxy = await startPrefixProxy({ prefix: '/ts', targetPort: BACKEND_PORT, port: PROXY_PORT });
-  browser = await chromium.launch({ channel: process.env.E2E_CHROMIUM_CHANNEL || undefined });
+  browser = await launchBrowser();
 });
 
 after(async () => {

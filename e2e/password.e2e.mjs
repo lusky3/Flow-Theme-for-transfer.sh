@@ -9,8 +9,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { chromium } from 'playwright';
-import { PORT, startServer } from './helpers.mjs';
+import { PORT, startServer, launchBrowser } from './helpers.mjs';
 
 const run = promisify(execFile);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -21,7 +20,7 @@ let browser;
 
 before(async () => {
   server = await startServer();
-  browser = await chromium.launch({ channel: process.env.E2E_CHROMIUM_CHANNEL || undefined });
+  browser = await launchBrowser();
 });
 
 after(async () => {
