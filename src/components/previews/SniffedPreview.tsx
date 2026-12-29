@@ -41,7 +41,9 @@ export function SniffedPreview({ url, filename, contentType }: SniffedPreviewPro
     void loadText(url, controller.signal).then((text) => {
       if (!controller.signal.aborted) setResult({ url, text });
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+    };
   }, [url]);
 
   if (result?.url !== url) return <PreviewLoading variant="dark" />;
