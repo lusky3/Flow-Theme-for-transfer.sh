@@ -62,6 +62,7 @@ The **Options** section also has an optional password. How it works, so you can 
 - It is never put in a URL, the copied link, storage or the console. Share it separately from the link.
 - Links copied from the theme for these files end in `#encrypted`. The download page then asks for the password first and loads no preview. The hint is only a display aid and anyone can remove or add it: without it the page recognises PGP text when a preview loads anyway, and always offers "This file has a password" on `text/plain` files.
 - To decrypt, the page sends the password with `fetch`, saves the result under the original file name and may preview it with the usual safe viewers. Decrypted HTML and SVG are never rendered. A wrong password makes the server return an error and still uses up one download of a limited file; the page says so before you submit.
+- Known limitation: on Linux WebKit-based browsers, a password with non-ASCII characters set from the page may not match `curl -H "X-Decrypt-Password: ..."` with the same text, because those browsers re-encode header characters. The page itself can still decrypt such a file. Use an ASCII-only password if the file will be fetched with curl. Chromium and Firefox send the bytes unchanged. Safari on macOS has not been tested.
 - The browser holds the whole file in memory, so the page decrypts files up to 50 MB and shows the `curl` command for larger ones.
 - ZIP and TAR.GZ archives contain password-protected files as encrypted PGP text; the upload list says so.
 
