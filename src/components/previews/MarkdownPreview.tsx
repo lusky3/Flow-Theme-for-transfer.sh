@@ -39,14 +39,17 @@ function parseMarkdown(md: string): string {
     .replaceAll(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
     .replaceAll(/\*(.*?)\*/g, '<em>$1</em>')
     // Images (must come before links)
-    .replaceAll(
-      /!\[([^\]]{0,500})\]\(([^)\s]{1,2000})\)/g,
-      '<img src="$2" alt="$1" class="max-w-full rounded-lg my-4" />'
+    .replaceAll(/!\[([^\]]{0,500})\]\(([^)\s]{1,2000})\)/g, (m, alt: string, src: string) =>
+      // A stashed code span is not an address: leave the text as it is.
+      src.includes('\uE000')
+        ? m
+        : `<img src="${src}" alt="${alt}" class="max-w-full rounded-lg my-4" />`
     )
     // Links
-    .replaceAll(
-      /\[([^\]]{1,500})\]\(([^)\s]{1,2000})\)/g,
-      '<a href="$2" class="text-primary-600 dark:text-primary-400 hover:underline" target="_blank" rel="noopener">$1</a>'
+    .replaceAll(/\[([^\]]{1,500})\]\(([^)\s]{1,2000})\)/g, (m, label: string, href: string) =>
+      href.includes('\uE000')
+        ? m
+        : `<a href="${href}" class="text-primary-600 dark:text-primary-400 hover:underline" target="_blank" rel="noopener">${label}</a>`
     )
     // Blockquotes
     .replaceAll(

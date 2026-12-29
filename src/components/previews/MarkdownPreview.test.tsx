@@ -122,6 +122,17 @@ describe('MarkdownPreview', () => {
     expect(article.textContent).toContain('and inline too');
   });
 
+  it('does not use inline code as a link or image target', async () => {
+    const article = await renderMarkdownHtml(
+      '[b](`x" onfocus="alert(5)`) and ![i](`y" onerror="alert(6)`)'
+    );
+    expect(article.querySelector('a')).toBeNull();
+    expect(article.querySelector('img')).toBeNull();
+    expect(article.innerHTML).not.toContain('\uE000');
+    expect(article.textContent).toBe('[b](x" onfocus="alert(5)) and ![i](y" onerror="alert(6))');
+    expect(article.querySelectorAll('code')).toHaveLength(2);
+  });
+
   it('renders task list items as real checkboxes', async () => {
     const article = await renderMarkdownHtml('- [ ] todo\n- [x] done');
     const boxes = article.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
