@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { UploadZone } from './UploadZone';
+import type { AppConfig } from '../types/config';
 
 // Mock crypto.randomUUID
 let uuidCounter = 0;
@@ -346,7 +347,7 @@ describe('UploadZone', () => {
     };
     vi.stubGlobal('XMLHttpRequest', MockXHR);
     const saved = window.__CONFIG__;
-    window.__CONFIG__ = { ...saved, webAddress: 'https://transfer.sh/ts' };
+    window.__CONFIG__ = { ...(saved as AppConfig), webAddress: 'https://transfer.sh/ts' };
 
     render(<UploadZone />);
     const dropZone = screen.getByText(/Drag & drop files here/).closest('button')!;
@@ -375,6 +376,39 @@ describe('UploadZone', () => {
     expect(screen.getByText('Download all as ZIP').closest('a')).toHaveAttribute(
       'href',
       '/ts/(abc123/file1.txt,def456/file2.txt).zip'
+    );
+    window.__CONFIG__ = saved;
+  });
+
+  it('builds archive links from the path when an upload URL is outside the prefix', async () => {
+    const instances: InstanceType<ReturnType<typeof createMockXHRClass>>[] = [];
+    let n = 0;
+    const MockXHR = class extends createMockXHRClass({}) {
+      constructor() {
+        super();
+        this.responseText = `https://transfer.sh/id${++n}/file${n}.txt`;
+        instances.push(this);
+      }
+    };
+    vi.stubGlobal('XMLHttpRequest', MockXHR);
+    const saved = window.__CONFIG__;
+    window.__CONFIG__ = { ...(saved as AppConfig), webAddress: 'https://transfer.sh/ts' };
+
+    render(<UploadZone />);
+    const dropZone = screen.getByText(/Drag & drop files here/).closest('button')!;
+    for (const name of ['file1.txt', 'file2.txt']) {
+      const file = new File(['x'], name, { type: 'text/plain' });
+      await act(async () => {
+        fireEvent.drop(dropZone, { dataTransfer: { files: [file] } });
+      });
+      await act(async () => {
+        instances.at(-1)?.onload?.();
+      });
+    }
+    await waitFor(() => expect(screen.getByText('Download all as ZIP')).toBeInTheDocument());
+    expect(screen.getByText('Download all as ZIP').closest('a')).toHaveAttribute(
+      'href',
+      '/ts/(id1/file1.txt,id2/file2.txt).zip'
     );
     window.__CONFIG__ = saved;
   });

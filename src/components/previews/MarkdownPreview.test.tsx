@@ -101,7 +101,7 @@ describe('MarkdownPreview', () => {
     });
   });
 
-  async function renderMarkdown(md: string) {
+  async function renderMarkdownHtml(md: string) {
     vi.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
       text: () => Promise.resolve(md),
@@ -112,18 +112,18 @@ describe('MarkdownPreview', () => {
   }
 
   it('keeps backticks and markup inside fenced code untouched', async () => {
-    const article = await renderMarkdown(
+    const article = await renderMarkdownHtml(
       '```js\nconst s = `hi ${name}`;\n# not a heading\n*not em*\n```\n\nand `inline` too'
     );
-    const pre = article.querySelector('pre code') as HTMLElement;
-    expect(pre.textContent).toBe('const s = `hi ${name}`;\n# not a heading\n*not em*\n');
+    const codeHtml = article.querySelector('pre code') as HTMLElement;
+    expect(codeHtml.textContent).toBe('const s = `hi ${name}`;\n# not a heading\n*not em*\n');
     expect(article.querySelector('h1')).toBeNull();
     expect(article.querySelector('em')).toBeNull();
     expect(article.textContent).toContain('and inline too');
   });
 
   it('renders task list items as real checkboxes', async () => {
-    const article = await renderMarkdown('- [ ] todo\n- [x] done');
+    const article = await renderMarkdownHtml('- [ ] todo\n- [x] done');
     const boxes = article.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
     expect(boxes).toHaveLength(2);
     expect(boxes[0].checked).toBe(false);

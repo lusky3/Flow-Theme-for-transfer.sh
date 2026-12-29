@@ -133,7 +133,8 @@ export function shouldSniffText(
 ): boolean {
   if (config.previewType) return false;
   const type = (config.contentType || '').split(';')[0].trim().toLowerCase();
-  const name = (config.filename || '').split('/').pop() ?? '';
+  const path = config.filename || '';
+  const name = path.slice(path.lastIndexOf('/') + 1);
   return UNKNOWN_TYPES.has(type) && !name.includes('.') && resolvePreviewKind(config) === 'generic';
 }
 

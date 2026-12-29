@@ -68,7 +68,10 @@ function parseMarkdown(md: string): string {
     .replaceAll('\n\n', '</p><p class="my-4">')
     .replaceAll('\n', '<br />');
 
-  const restored = html.replaceAll(/\uE000(\d+)\uE000/g, (_m, i: string) => stash[Number(i)] ?? '');
+  const restored = html.replaceAll(
+    /\uE000(\d+)\uE000/g,
+    (_m, i: string) => stash[Number(i)] as string
+  );
   return `<p class="my-4">${restored}</p>`;
 }
 

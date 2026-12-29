@@ -18,7 +18,7 @@ export interface DownloadConfig extends AppConfig {
 }
 
 declare global {
-  var __CONFIG__: AppConfig | DownloadConfig;
+  var __CONFIG__: AppConfig | DownloadConfig | undefined;
 }
 
 /**
@@ -46,7 +46,7 @@ export function sitePath(webAddress: string): string {
 }
 
 export function getConfig<T extends AppConfig = AppConfig>(): T {
-  const config = (globalThis.__CONFIG__ || {
+  const config = (globalThis.__CONFIG__ ?? {
     webAddress: 'https://transfer.sh/',
     hostname: 'transfer.sh',
   }) as T;

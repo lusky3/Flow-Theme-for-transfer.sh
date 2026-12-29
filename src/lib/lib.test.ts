@@ -97,6 +97,14 @@ describe('text sniffing for files without an extension', () => {
     expect(sniff('Dockerfile', 'application/octet-stream')).toBe(false);
   });
 
+  it('handles a missing file name or content type and a path in the name', () => {
+    expect(shouldSniffText({} as never)).toBe(true);
+    expect(shouldSniffText({ filename: 'dir/NOTES', contentType: '' })).toBe(true);
+    expect(shouldSniffText({ filename: 'dir.d/NOTES', contentType: '' })).toBe(true);
+    expect(shouldSniffText({ filename: 'a/b.txt', contentType: '' })).toBe(false);
+    expect(shouldSniffText({ filename: 'x', contentType: '', previewType: 'code' })).toBe(false);
+  });
+
   it('accepts UTF-8 text and rejects binary', () => {
     const enc = new TextEncoder();
     expect(looksLikeText(enc.encode('hello\nworld\n\u00e9\u4e2d'))).toBe(true);

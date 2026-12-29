@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import { SniffedPreview } from './SniffedPreview';
 
 describe('SniffedPreview', () => {
@@ -43,5 +43,23 @@ describe('SniffedPreview', () => {
     const { unmount } = render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
     expect(screen.getByText('Loading...')).toBeInTheDocument();
     unmount();
+  });
+
+  it('ignores a response that arrives after unmount', async () => {
+    let finish: (r: Response) => void = () => {};
+    vi.spyOn(global, 'fetch').mockReturnValue(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      })
+    );
+    const { unmount } = render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
+    unmount();
+    await act(async () => {
+      finish({
+        ok: true,
+        arrayBuffer: () => Promise.resolve(new TextEncoder().encode('late').buffer),
+      } as Response);
+    });
+    expect(screen.queryByText('late')).toBeNull();
   });
 });

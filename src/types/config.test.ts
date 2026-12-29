@@ -15,7 +15,6 @@ describe('getConfig', () => {
   });
 
   it('returns default config when window.__CONFIG__ is undefined', () => {
-    // @ts-expect-error - testing undefined case
     window.__CONFIG__ = undefined;
     const config = getConfig();
     expect(config.webAddress).toBe('https://transfer.sh/');

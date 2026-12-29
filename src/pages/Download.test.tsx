@@ -3,6 +3,21 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { DownloadPage } from './Download';
 import type { DownloadConfig } from '../types/config';
 
+/** HEAD answers with the given X-Remaining-Downloads; any other request goes to `onGet`. */
+function stubServer(remaining: string | null, onGet?: () => Response) {
+  return vi.spyOn(global, 'fetch').mockImplementation((_input, init) => {
+    if (init?.method === 'HEAD') {
+      const headers = new Headers();
+      if (remaining !== null) headers.set('X-Remaining-Downloads', remaining);
+      return Promise.resolve({ ok: true, headers } as Response);
+    }
+    return Promise.resolve(onGet?.() ?? ({ ok: true } as Response));
+  });
+}
+
+const getCalls = (spy: ReturnType<typeof stubServer>) =>
+  spy.mock.calls.filter(([, init]) => init?.method !== 'HEAD');
+
 describe('DownloadPage', () => {
   const originalConfig = window.__CONFIG__;
 
@@ -98,17 +113,19 @@ describe('DownloadPage', () => {
     expect(screen.getByLabelText('GitHub')).toBeInTheDocument();
   });
 
-  it('renders image preview for image type', () => {
+  it('renders image preview for image type', async () => {
+    stubServer('n/a');
     window.__CONFIG__ = {
       ...window.__CONFIG__,
       previewType: 'image',
     } as DownloadConfig;
 
     render(<DownloadPage />);
-    expect(screen.getByRole('img')).toBeInTheDocument();
+    expect(await screen.findByRole('img')).toBeInTheDocument();
   });
 
-  it('renders video preview for video type', () => {
+  it('renders video preview for video type', async () => {
+    stubServer('n/a');
     window.__CONFIG__ = {
       ...window.__CONFIG__,
       previewType: 'video',
@@ -116,17 +133,18 @@ describe('DownloadPage', () => {
     } as DownloadConfig;
 
     const { container } = render(<DownloadPage />);
-    expect(container.querySelector('video')).toBeInTheDocument();
+    await waitFor(() => expect(container.querySelector('video')).toBeInTheDocument());
   });
 
-  it('renders audio preview for audio type', () => {
+  it('renders audio preview for audio type', async () => {
+    stubServer('n/a');
     window.__CONFIG__ = {
       ...window.__CONFIG__,
       previewType: 'audio',
     } as DownloadConfig;
 
     const { container } = render(<DownloadPage />);
-    expect(container.querySelector('audio')).toBeInTheDocument();
+    await waitFor(() => expect(container.querySelector('audio')).toBeInTheDocument());
   });
 
   it('renders generic preview for unknown type', () => {
@@ -327,7 +345,7 @@ describe('DownloadPage', () => {
   });
 
   it('shows a message instead of fetching a very large text file', () => {
-    const fetchSpy = vi.spyOn(global, 'fetch');
+    const fetchSpy = stubServer('n/a');
     window.__CONFIG__ = {
       ...window.__CONFIG__,
       contentLength: String(5 * 1024 * 1024),
@@ -335,7 +353,7 @@ describe('DownloadPage', () => {
 
     render(<DownloadPage />);
     expect(screen.getByText(/too large to preview/)).toBeInTheDocument();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(getCalls(fetchSpy)).toHaveLength(0);
   });
 
   it('never prints "limit" next to an equal-looking size', () => {
@@ -351,12 +369,14 @@ describe('DownloadPage', () => {
   });
 
   it('shows an extensionless text file as text', async () => {
-    vi.spyOn(global, 'fetch').mockImplementation(() =>
-      Promise.resolve({
-        ok: true,
-        arrayBuffer: () => Promise.resolve(new TextEncoder().encode('just words\n').buffer),
-        text: () => Promise.resolve('just words\n'),
-      } as Response)
+    stubServer(
+      'n/a',
+      () =>
+        ({
+          ok: true,
+          arrayBuffer: () => Promise.resolve(new TextEncoder().encode('just words\n').buffer),
+          text: () => Promise.resolve('just words\n'),
+        }) as Response
     );
     window.__CONFIG__ = {
       ...window.__CONFIG__,
@@ -371,10 +391,15 @@ describe('DownloadPage', () => {
   });
 
   it('keeps the generic card for an extensionless binary file', async () => {
-    vi.spyOn(global, 'fetch').mockResolvedValue({
-      ok: true,
-      arrayBuffer: () => Promise.resolve(new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0, 1, 2]).buffer),
-    } as Response);
+    stubServer(
+      'n/a',
+      () =>
+        ({
+          ok: true,
+          arrayBuffer: () =>
+            Promise.resolve(new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0, 1, 2]).buffer),
+        }) as Response
+    );
     window.__CONFIG__ = {
       ...window.__CONFIG__,
       filename: 'blob',
@@ -387,5 +412,84 @@ describe('DownloadPage', () => {
     await waitFor(() =>
       expect(screen.getByText('Preview not available for this file type')).toBeInTheDocument()
     );
+  });
+
+  describe('files with a download limit', () => {
+    const configure = (over: Partial<DownloadConfig>) => {
+      window.__CONFIG__ = {
+        ...window.__CONFIG__,
+        previewType: undefined,
+        ...over,
+      } as DownloadConfig;
+    };
+    const text = () => ({ ok: true, text: () => Promise.resolve('# Title\n') }) as Response;
+
+    it('does not GET a limited markdown file until the visitor asks', async () => {
+      const spy = stubServer('1', text);
+      configure({ filename: 'notes.md', contentType: 'text/markdown' });
+      render(<DownloadPage />);
+      const button = await screen.findByRole('button', { name: /uses one download/ });
+      expect(screen.getByText(/has a download limit/)).toBeInTheDocument();
+      expect(getCalls(spy)).toHaveLength(0);
+      expect(screen.getByRole('link', { name: /Download/ })).toBeInTheDocument();
+
+      fireEvent.click(button);
+      expect(await screen.findByRole('heading', { name: 'Title' })).toBeInTheDocument();
+      expect(getCalls(spy)).toHaveLength(1);
+    });
+
+    it('does not load a limited image until the visitor asks', async () => {
+      const spy = stubServer('3');
+      configure({ filename: 'pic.png', contentType: 'image/png' });
+      render(<DownloadPage />);
+      fireEvent.click(await screen.findByRole('button', { name: /uses one download/ }));
+      expect(await screen.findByRole('img')).toBeInTheDocument();
+      expect(getCalls(spy)).toHaveLength(0);
+    });
+
+    it('treats a missing header as limited', async () => {
+      const spy = stubServer(null, text);
+      configure({ filename: 'notes.md', contentType: 'text/markdown' });
+      render(<DownloadPage />);
+      expect(await screen.findByText(/Could not check/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /uses one download/ })).toBeInTheDocument();
+      expect(getCalls(spy)).toHaveLength(0);
+    });
+
+    it('treats a failed HEAD as limited', async () => {
+      const spy = vi.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
+      configure({ filename: 'notes.md', contentType: 'text/markdown' });
+      render(<DownloadPage />);
+      expect(await screen.findByRole('button', { name: /uses one download/ })).toBeInTheDocument();
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not sniff an extensionless limited file', async () => {
+      const spy = stubServer('1', text);
+      configure({ filename: 'NOTES', contentType: 'application/octet-stream', contentLength: '8' });
+      render(<DownloadPage />);
+      expect(await screen.findByRole('button', { name: /uses one download/ })).toBeInTheDocument();
+      expect(getCalls(spy)).toHaveLength(0);
+    });
+
+    it.each([
+      ['video', 'clip.mp4', 'video/mp4'],
+      ['audio', 'song.mp3', 'audio/mpeg'],
+    ])('offers no preview at all for limited %s', async (_k, filename, contentType) => {
+      const spy = stubServer('2');
+      configure({ filename, contentType });
+      const { container } = render(<DownloadPage />);
+      expect(await screen.findByText(/no preview/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /uses one download/ })).toBeNull();
+      expect(container.querySelector('video, audio')).toBeNull();
+      expect(getCalls(spy)).toHaveLength(0);
+    });
+
+    it('needs no HEAD result to show a generic file', () => {
+      vi.spyOn(global, 'fetch').mockImplementation(() => new Promise(() => {}));
+      configure({ filename: 'blob.bin', contentType: 'application/octet-stream' });
+      render(<DownloadPage />);
+      expect(screen.getByText('Preview not available for this file type')).toBeInTheDocument();
+    });
   });
 });

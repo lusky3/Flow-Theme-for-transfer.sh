@@ -236,7 +236,7 @@ describe('previews (each server template, client-side choice)', () => {
     await bin.getByText('Preview not available').waitFor();
   });
 
-  test('sniffing an extensionless file uses one download (Max-Downloads 2 stays usable)', async () => {
+  test('sniffing an extensionless limited file on request uses one download (Max-Downloads 2 stays usable)', async () => {
     const res = await fetch(`${BASE}/LOG`, {
       method: 'PUT',
       body: 'sniff me\n',
@@ -245,6 +245,7 @@ describe('previews (each server template, client-side choice)', () => {
     const url = (await res.text()).trim();
     const page = await newPage();
     await page.goto(url);
+    await page.getByRole('button', { name: /uses one download/ }).click();
     await page.getByText('sniff me').waitFor({ timeout: 10000 });
     // one GET was spent by the preview; the Download button's GET must still succeed
     assert.equal((await fetch(url)).status, 200);
@@ -267,12 +268,82 @@ describe('previews (each server template, client-side choice)', () => {
     const { url } = await putFile(BASE, 'big.txt', big, 'text/plain');
     const page = await newPage();
     const fetched = [];
-    page.on('request', (r) => fetched.push(r.url()));
+    page.on('request', (r) => r.method() !== 'HEAD' && fetched.push(r.url()));
     await page.goto(url);
     await page.getByText(/too large to preview/).waitFor();
     assert.ok(!fetched.some((u) => u === url && u !== page.url()), 'raw file must not be fetched');
     assert.equal(fetched.filter((u) => u.endsWith('/big.txt')).length, 1, 'only the page itself');
   });
+});
+
+describe('files with Max-Downloads (a preview must not use up a download)', () => {
+  async function putLimited(name, body, type, max = '1') {
+    const res = await fetch(`${BASE}/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      body,
+      headers: { 'Content-Type': type, 'Max-Downloads': max },
+    });
+    assert.equal(res.status, 200);
+    return (await res.text()).trim();
+  }
+  const remaining = async (url) =>
+    (await fetch(url, { method: 'HEAD' })).headers.get('x-remaining-downloads');
+
+  const cases = [
+    ['Markdown', 'limited.md', '# Hello\n', 'text/markdown'],
+    ['image', 'limited.png', PNG, 'image/png'],
+    ['extensionless', 'LIMITED', 'plain words\n', 'application/octet-stream'],
+  ];
+  for (const [label, name, body, type] of cases) {
+    test(`${label}: opening the page leaves the download unused and Download works`, async () => {
+      const url = await putLimited(name, body, type);
+      assert.equal(await remaining(url), '1');
+      const page = await newPage();
+      await page.goto(url);
+      await page.getByRole('button', { name: /uses one download/ }).waitFor({ timeout: 10000 });
+      // the preview was not loaded: no rendered markdown, no image, no text
+      assert.equal(await page.locator('main img, main article').count(), 0);
+      assert.equal(await remaining(url), '1', 'the page view must not spend the download');
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('link', { name: /Download/ }).click(),
+      ]);
+      assert.equal(download.suggestedFilename(), name);
+      assert.equal((await fetch(url)).status, 404, 'the one allowed download is now spent');
+    });
+  }
+
+  test('previewing on request uses one download and shows the file', async () => {
+    const url = await putLimited('ask.md', '# Asked\n', 'text/markdown', '2');
+    const page = await newPage();
+    await page.goto(url);
+    await page.getByRole('button', { name: /uses one download/ }).click();
+    await page.locator('article h1', { hasText: 'Asked' }).waitFor();
+    assert.equal(await remaining(url), '1');
+  });
+
+  test('video and audio get no preview and no request', async () => {
+    const url = await putLimited('clip.mp4', Buffer.alloc(64), 'video/mp4');
+    const page = await newPage();
+    await page.goto(url);
+    await page.getByText(/no preview/).waitFor({ timeout: 10000 });
+    assert.equal(await page.locator('main video').count(), 0);
+    assert.equal(await page.getByRole('button', { name: /uses one download/ }).count(), 0);
+    assert.equal(await remaining(url), '1');
+  });
+
+  test('a file without a limit still previews on its own', async () => {
+    const page = await previewPageUnlimited();
+    await page.locator('article h1', { hasText: 'Free' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /uses one download/ }).count(), 0);
+  });
+
+  async function previewPageUnlimited() {
+    const { url } = await putFile(BASE, 'free.md', '# Free\n', 'text/markdown');
+    const page = await newPage();
+    await page.goto(url);
+    return page;
+  }
 });
 
 describe('special characters in file names', () => {
