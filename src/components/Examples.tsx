@@ -31,6 +31,17 @@ export function Examples() {
               />
               <CodeLine output={`${webAddress}${token}/hello.txt`} />
               <div className="mt-4" />
+              <CodeLine comment="With a password (the server encrypts the file)" />
+              <CodeLine
+                command={`curl -H "X-Encrypt-Password: secret" --upload-file ./hello.txt ${webAddress}hello.txt`}
+              />
+              <CodeLine output={`${webAddress}${token}/hello.txt`} />
+              <div className="mt-4" />
+              <CodeLine comment="Download and decrypt" />
+              <CodeLine
+                command={`curl -H "X-Decrypt-Password: secret" -o hello.txt ${webAddress}${token}/hello.txt`}
+              />
+              <div className="mt-4" />
               <CodeLine comment="See what is left" />
               <CodeLine
                 command={`curl -sI ${webAddress}${token}/hello.txt | grep -i '^x-remaining'`}
