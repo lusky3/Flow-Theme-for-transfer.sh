@@ -30,6 +30,13 @@ export function Examples() {
                 command={`curl -H "Max-Downloads: 1" -H "Max-Days: 5" --upload-file ./hello.txt ${webAddress}hello.txt`}
               />
               <CodeLine output={`${webAddress}${token}/hello.txt`} />
+              <div className="mt-4" />
+              <CodeLine comment="See what is left" />
+              <CodeLine
+                command={`curl -sI ${webAddress}${token}/hello.txt | grep -i '^x-remaining'`}
+              />
+              <CodeLine output="X-Remaining-Days: 5" />
+              <CodeLine output="X-Remaining-Downloads: 1" />
             </Terminal>
           </div>
 

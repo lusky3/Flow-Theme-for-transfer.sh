@@ -19,7 +19,11 @@ const baseFeatures = [
   { icon: Link, title: 'Share with a URL', description: 'Get a unique link for every file' },
   { icon: Gift, title: 'Free to use', description: 'No account required' },
   { icon: Lock, title: 'Encrypt your files', description: 'Use GPG or OpenSSL encryption' },
-  { icon: Download, title: 'Limit downloads', description: 'Set maximum download count' },
+  {
+    icon: Download,
+    title: 'Limit downloads',
+    description: 'Set a download count and expiry in Options',
+  },
   { icon: Eye, title: 'Preview in browser', description: 'View images, videos, code & more' },
 ];
 

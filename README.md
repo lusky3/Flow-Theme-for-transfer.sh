@@ -30,10 +30,27 @@ Modern web frontend for [transfer.sh](https://github.com/dutchcoders/transfer.sh
 ## Features
 
 - Drag-and-drop file upload with progress indicators
+- Expiry and download limit options for uploads, and what is left shown on the download page
 - Dark / Light / System theme support
 - File previews (images, video, audio, code with syntax highlighting, markdown)
 - Mobile responsive design
 - CLI usage examples
+
+## Expiry and download limits
+
+The upload area has an **Options** section (closed by default) with *Expires after (days)* and *Maximum downloads*. Leave a field empty for no limit. Only whole numbers of 1 or more are accepted; anything else shows an error and nothing is uploaded, because the server silently ignores other values. Options apply to files added after they are set, and each file in the upload list shows the limits it was sent with.
+
+These set the `Max-Days` and `Max-Downloads` headers, the same as with curl:
+
+```bash
+curl -H "Max-Downloads: 1" -H "Max-Days: 5" --upload-file ./hello.txt https://transfer.sh/hello.txt
+# what is left (HEAD does not count as a download)
+curl -sI https://transfer.sh/<id>/hello.txt | grep -i '^x-remaining'
+```
+
+The download page reads `X-Remaining-Days` and `X-Remaining-Downloads` with one `HEAD` request and shows what is left. It reads them again after you press Download or ask for a preview, and says so clearly when the file is no longer available. A page view never uses up a download, and a limited file is not previewed until you ask for it.
+
+The server can also delete files on its own schedule (`--purge-days`), so a file may disappear before the time you asked for.
 
 ## Tech Stack
 

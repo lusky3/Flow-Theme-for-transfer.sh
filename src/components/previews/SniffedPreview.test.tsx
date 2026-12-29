@@ -16,6 +16,17 @@ describe('SniffedPreview', () => {
     await waitFor(() => expect(screen.getByText('hello text')).toBeInTheDocument());
   });
 
+  it('treats a NUL byte after the first 4 KB as binary', async () => {
+    const bytes = new Uint8Array(5000).fill(0x61);
+    bytes[4500] = 0;
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      arrayBuffer: () => Promise.resolve(bytes.buffer),
+    } as Response);
+    render(<SniffedPreview url="/id/DATA" filename="DATA" contentType="" />);
+    await waitFor(() => expect(screen.getByText(/Preview not available/)).toBeInTheDocument());
+  });
+
   it('falls back to the generic card when the request fails', async () => {
     vi.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
     render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
