@@ -9,9 +9,11 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { PORT, startServer, launchBrowser } from './helpers.mjs';
+import { BROWSER_NAME, PORT, startServer, launchBrowser } from './helpers.mjs';
 
 const run = promisify(execFile);
+/** The UTF-8 bytes of a string, one per character (what the theme sends). */
+const toHeaderValue = (text) => Buffer.from(text, 'utf8').toString('latin1');
 const BASE = `http://127.0.0.1:${PORT}`;
 const tmp = mkdtempSync(join(tmpdir(), 'pw-e2e-'));
 
@@ -126,6 +128,22 @@ describe('upload with a password', () => {
     const href = await uploadViaUi(page, 'uni.txt', 'unicode ok\n', pw);
     const plain = href.replace('#encrypted', '');
     const viaCurl = await curlGet(plain, [`X-Decrypt-Password: ${pw}`]);
+    if (viaCurl.code !== '200' && BROWSER_NAME === 'webkit') {
+      // WebKit on Linux (libsoup) re-encodes header characters as UTF-8, so the
+      // byte string the page sends arrives double-encoded. Prove that is the
+      // cause, then check the page still decrypts what it uploaded itself.
+      const doubled = await curlGet(plain, [`X-Decrypt-Password: ${toHeaderValue(pw)}`]);
+      assert.equal(doubled.code, '200', 'neither the raw nor the double-encoded password works');
+      assert.equal(doubled.body.toString(), 'unicode ok\n');
+      console.log(
+        'NOTE: this WebKit build sends non-ASCII header characters as UTF-8 (double-encoded)'
+      );
+      const same = await newPage();
+      await same.goto(href);
+      const download = await decrypt(same, pw);
+      assert.equal(readFileSync(await download.path()).toString(), 'unicode ok\n');
+      return;
+    }
     assert.equal(viaCurl.code, '200');
     assert.equal(viaCurl.body.toString(), 'unicode ok\n');
 
