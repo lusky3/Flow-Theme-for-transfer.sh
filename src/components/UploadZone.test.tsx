@@ -328,6 +328,55 @@ describe('UploadZone', () => {
       expect(screen.getByText('Download all as ZIP')).toBeInTheDocument();
       expect(screen.getByText('Download all as TAR.GZ')).toBeInTheDocument();
     });
+    expect(screen.getByText('Download all as ZIP').closest('a')).toHaveAttribute(
+      'href',
+      '/(abc123/file1.txt,def456/file2.txt).zip'
+    );
+  });
+
+  it('builds archive links relative to a path prefix', async () => {
+    const instances: InstanceType<ReturnType<typeof createMockXHRClass>>[] = [];
+    let responseText = 'https://transfer.sh/ts/abc123/file1.txt';
+    const MockXHR = class extends createMockXHRClass({}) {
+      constructor() {
+        super();
+        this.responseText = responseText;
+        instances.push(this);
+      }
+    };
+    vi.stubGlobal('XMLHttpRequest', MockXHR);
+    const saved = window.__CONFIG__;
+    window.__CONFIG__ = { ...saved, webAddress: 'https://transfer.sh/ts' };
+
+    render(<UploadZone />);
+    const dropZone = screen.getByText(/Drag & drop files here/).closest('button')!;
+
+    const file1 = new File(['test1'], 'file1.txt', { type: 'text/plain' });
+    await act(async () => {
+      fireEvent.drop(dropZone, { dataTransfer: { files: [file1] } });
+    });
+    await act(async () => {
+      if (instances[0]?.onload) instances[0].onload();
+    });
+
+    responseText = 'https://transfer.sh/ts/def456/file2.txt';
+    const file2 = new File(['test2'], 'file2.txt', { type: 'text/plain' });
+    await act(async () => {
+      fireEvent.drop(dropZone, { dataTransfer: { files: [file2] } });
+    });
+    await act(async () => {
+      if (instances[1]?.onload) instances[1].onload();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Download all as ZIP')).toBeInTheDocument();
+      expect(screen.getByText('Download all as TAR.GZ')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Download all as ZIP').closest('a')).toHaveAttribute(
+      'href',
+      '/ts/(abc123/file1.txt,def456/file2.txt).zip'
+    );
+    window.__CONFIG__ = saved;
   });
 
   it('handles null fileList gracefully', () => {
