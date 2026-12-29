@@ -7,12 +7,14 @@ interface MarkdownPreviewProps {
   readonly url: string;
 }
 
+/** Quotes inside an attribute value would end it early. */
+const quote = (v: string) => v.replaceAll('"', '&quot;');
+
 // Simple markdown parser - handles basic formatting
 function parseMarkdown(md: string): string {
   // Code is lifted out first so later rules (inline code, emphasis, links)
   // cannot touch what is inside it, and restored at the end.
   const stash: string[] = [];
-  const quote = (v: string) => v.replaceAll('"', '&quot;');
   const keep = (html: string) => `\uE000${stash.push(html) - 1}\uE000`;
   const html = md
     .replaceAll('\uE000', '')
