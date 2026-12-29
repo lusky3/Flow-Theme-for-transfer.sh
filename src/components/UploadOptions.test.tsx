@@ -98,6 +98,18 @@ describe('upload options', () => {
     }
   );
 
+  it.each(['Expires after (days)', 'Maximum downloads'])(
+    'rejects spaces only in %s and uploads nothing',
+    (label) => {
+      render(<UploadZone />);
+      type(label, '   ');
+      expect(screen.getByLabelText(label)).toHaveAttribute('aria-invalid', 'true');
+      drop();
+      expect(MockXHR.last).toBeNull();
+      expect(screen.getByRole('alert')).toHaveTextContent('Nothing was uploaded');
+    }
+  );
+
   it('uploads again once the error is fixed', async () => {
     render(<UploadZone />);
     type('Maximum downloads', '0');

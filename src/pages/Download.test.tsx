@@ -233,6 +233,38 @@ describe('DownloadPage', () => {
     });
   });
 
+  it('says the file is no longer available after a successful delete', async () => {
+    let deleted = false;
+    vi.spyOn(global, 'fetch').mockImplementation((_input, init) => {
+      if (init?.method === 'DELETE') {
+        deleted = true;
+        return Promise.resolve({ ok: true } as Response);
+      }
+      if (init?.method === 'HEAD') {
+        if (deleted) return Promise.resolve({ ok: false, status: 404 } as Response);
+        const headers = new Headers({ 'X-Remaining-Downloads': '3' });
+        return Promise.resolve({ ok: true, headers } as Response);
+      }
+      return Promise.resolve({ ok: true } as Response);
+    });
+
+    render(<DownloadPage />);
+    await screen.findByText('3 downloads left');
+    fireEvent.click(screen.getByText('Delete'));
+    fireEvent.change(screen.getByPlaceholderText('Deletion token'), {
+      target: { value: 'my-delete-token' },
+    });
+    const modalDelete = screen
+      .getAllByRole('button', { name: 'Delete' })
+      .find((btn) => btn.classList.contains('bg-red-600'))!;
+    await act(async () => {
+      fireEvent.click(modalDelete);
+    });
+
+    expect(await screen.findByText(/no longer available/)).toBeInTheDocument();
+    expect(screen.queryByText('3 downloads left')).toBeNull();
+  });
+
   it('shows error when delete fails', async () => {
     vi.spyOn(global, 'fetch').mockResolvedValue({
       ok: false,

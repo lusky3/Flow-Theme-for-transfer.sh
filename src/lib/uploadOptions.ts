@@ -20,7 +20,8 @@ export interface LimitsErrors {
 
 function check(raw: string, max: number, noun: string): string | undefined {
   const v = raw.trim();
-  if (v === '') return undefined;
+  // Only a truly empty field means "no limit"; spaces alone are a mistake.
+  if (raw === '') return undefined;
   if (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > max) {
     return `${noun} must be a whole number from 1 to ${max.toLocaleString('en-US')}, or empty for no limit.`;
   }

@@ -2,7 +2,7 @@
 // download: it must stay on screen after the page reads the limits again (1.5 s later).
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PORT, launchBrowser, startServer } from './helpers.mjs';
+import { PORT, launchBrowser, putFile, startServer } from './helpers.mjs';
 
 const BASE = `http://127.0.0.1:${PORT}`;
 /** The refresh runs 1.5 s after a preview or decrypt; wait well past it. */
@@ -151,5 +151,22 @@ describe('content that used the last download stays on screen', () => {
       page.gets.filter((u) => u.includes('spent.md')),
       []
     );
+  });
+
+  test('deleting a file updates the notice to say it is no longer available', async () => {
+    const { url, deleteUrl } = await putFile(BASE, 'del.txt', 'bye\n');
+    const page = await newPage();
+    await page.goto(url, { waitUntil: 'load' });
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    const token = deleteUrl.split('/').pop();
+    await page.getByPlaceholder('Deletion token').fill(token);
+    await page.locator('button.bg-red-600').click();
+    await page.getByText('File deleted successfully').waitFor();
+    await page
+      .getByTestId('limits-notice')
+      .getByText(/no longer available/)
+      .waitFor({ timeout: 8000 });
+    assert.equal(await head(url), 404);
+    assert.deepEqual(page.errors, []);
   });
 });
