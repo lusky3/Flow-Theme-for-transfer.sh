@@ -27,7 +27,9 @@ declare global {
  * make sure it always ends in exactly one slash.
  */
 export function normalizeWebAddress(webAddress: string): string {
-  return webAddress.replace(/\/*$/, '/');
+  let end = webAddress.length;
+  while (end > 0 && webAddress[end - 1] === '/') end--;
+  return `${webAddress.slice(0, end)}/`;
 }
 
 /**
@@ -48,8 +50,9 @@ export function getConfig<T extends AppConfig = AppConfig>(): T {
     webAddress: 'https://transfer.sh/',
     hostname: 'transfer.sh',
   }) as T;
+  const webAddress = config.webAddress || 'https://transfer.sh/';
   return {
     ...config,
-    webAddress: normalizeWebAddress(config.webAddress || 'https://transfer.sh/'),
+    webAddress: normalizeWebAddress(webAddress),
   };
 }

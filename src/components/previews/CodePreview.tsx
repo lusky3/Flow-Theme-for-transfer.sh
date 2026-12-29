@@ -58,20 +58,24 @@ function getLanguage(filename: string): string {
 
 export function CodePreview({ url, filename }: CodePreviewProps) {
   const { data: code, loading, error } = useFetchContent(url);
+
+  if (loading) return <PreviewLoading variant="dark" />;
+  if (error) return <PreviewError message={error} variant="dark" />;
+  if (!code) return null;
+  return <CodeView code={code} filename={filename} />;
+}
+
+/** Highlighted, copyable source for text that is already loaded. */
+export function CodeView({ code, filename }: { readonly code: string; readonly filename: string }) {
   const [copied, setCopied] = useState(false);
 
   const language = getLanguage(filename);
 
   const handleCopy = async () => {
-    if (!code) return;
     if (!(await copyText(code))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
-
-  if (loading) return <PreviewLoading variant="dark" />;
-  if (error) return <PreviewError message={error} variant="dark" />;
-  if (!code) return null;
 
   return (
     <div className="relative group">

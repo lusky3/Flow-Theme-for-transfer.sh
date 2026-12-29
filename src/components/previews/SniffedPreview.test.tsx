@@ -7,16 +7,13 @@ describe('SniffedPreview', () => {
     vi.restoreAllMocks();
   });
 
-  it('asks for only the first bytes and shows text', async () => {
-    const spy = vi.spyOn(global, 'fetch').mockResolvedValue({
+  it('shows text', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
       arrayBuffer: () => Promise.resolve(new TextEncoder().encode('hello text').buffer),
-      text: () => Promise.resolve('hello text'),
     } as Response);
     render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
     await waitFor(() => expect(screen.getByText('hello text')).toBeInTheDocument());
-    const init = spy.mock.calls[0][1] as RequestInit;
-    expect((init.headers as Record<string, string>).Range).toBe('bytes=0-4095');
   });
 
   it('falls back to the generic card when the request fails', async () => {
@@ -31,8 +28,18 @@ describe('SniffedPreview', () => {
     await waitFor(() => expect(screen.getByText(/Preview not available/)).toBeInTheDocument());
   });
 
-  it('ignores a response that arrives after unmount', async () => {
-    vi.spyOn(global, 'fetch').mockImplementation(() => new Promise(() => {}));
+  it('makes exactly one request (Max-Downloads counts every GET)', async () => {
+    const spy = vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      arrayBuffer: () => Promise.resolve(new TextEncoder().encode('once only').buffer),
+    } as Response);
+    render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
+    await waitFor(() => expect(screen.getByText('once only')).toBeInTheDocument());
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a response that arrives after unmount', () => {
+    vi.spyOn(global, 'fetch').mockImplementation(() => new Promise<Response>(() => undefined));
     const { unmount } = render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
     expect(screen.getByText('Loading...')).toBeInTheDocument();
     unmount();

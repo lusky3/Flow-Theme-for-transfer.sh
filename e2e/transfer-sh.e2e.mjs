@@ -236,6 +236,20 @@ describe('previews (each server template, client-side choice)', () => {
     await bin.getByText('Preview not available').waitFor();
   });
 
+  test('sniffing an extensionless file uses one download (Max-Downloads 2 stays usable)', async () => {
+    const res = await fetch(`${BASE}/LOG`, {
+      method: 'PUT',
+      body: 'sniff me\n',
+      headers: { 'Content-Type': 'application/octet-stream', 'Max-Downloads': '2' },
+    });
+    const url = (await res.text()).trim();
+    const page = await newPage();
+    await page.goto(url);
+    await page.getByText('sniff me').waitFor({ timeout: 10000 });
+    // one GET was spent by the preview; the Download button's GET must still succeed
+    assert.equal((await fetch(url)).status, 200);
+  });
+
   test('a file just over the preview limit shows exact sizes', async () => {
     const { url } = await putFile(
       BASE,

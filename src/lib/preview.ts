@@ -137,15 +137,17 @@ export function shouldSniffText(
   return UNKNOWN_TYPES.has(type) && !name.includes('.') && resolvePreviewKind(config) === 'generic';
 }
 
+const ALLOWED_CONTROLS = new Set([0x09, 0x0a, 0x0c, 0x0d]); // tab, LF, FF, CR
+
+/** NUL, the other C0 controls and DEL never occur in text. */
+function isBadByte(b: number): boolean {
+  return b === 0x7f || (b < 0x20 && !ALLOWED_CONTROLS.has(b));
+}
+
 /** True when the sample looks like UTF-8 text: valid UTF-8, no NUL, no stray control characters. */
 export function looksLikeText(bytes: Uint8Array): boolean {
   if (bytes.length === 0) return false;
-  for (const b of bytes) {
-    // allow tab, LF, FF, CR; reject NUL, the other C0 controls and DEL
-    if (b === 0x7f || (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0c && b !== 0x0d)) {
-      return false;
-    }
-  }
+  if (bytes.some(isBadByte)) return false;
   try {
     // stream: a sample cut in the middle of a character is not an error
     new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true });

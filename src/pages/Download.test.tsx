@@ -346,7 +346,7 @@ describe('DownloadPage', () => {
     } as DownloadConfig;
 
     render(<DownloadPage />);
-    const text = screen.getByText(/too large to preview/).textContent ?? '';
+    const text = screen.getByText(/too large to preview/).textContent;
     expect(text).toContain('1,048,577 bytes, limit 1,048,576 bytes');
   });
 
