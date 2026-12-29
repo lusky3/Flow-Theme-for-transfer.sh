@@ -89,15 +89,21 @@ function CurlHelp({ command, open }: { readonly command: string; readonly open: 
   );
 }
 
-export function DecryptPanel(props: DecryptPanelProps) {
-  const { url, absoluteUrl, filename, size, limited, fromHint } = props;
+interface DecryptFormProps {
+  readonly url: string;
+  readonly filename: string;
+  readonly limited: boolean;
+  readonly limitNoteId: string;
+  readonly onDecrypted: Dispatch<Decrypted>;
+  readonly onAttempt: () => void;
+}
+
+function DecryptForm(props: DecryptFormProps) {
+  const { url, filename, limited, limitNoteId } = props;
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [failure, setFailure] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const noteId = useId();
-  const tooBig = size > MAX_DECRYPT_BYTES;
-  const curl = curlCommand(absoluteUrl, filename);
 
   const submit = async () => {
     const problem = validatePassword(password);
@@ -115,6 +121,46 @@ export function DecryptPanel(props: DecryptPanelProps) {
     setBusy(false);
     props.onAttempt();
   };
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+      className="space-y-3"
+    >
+      <PasswordField
+        id="decrypt-password"
+        label="Password"
+        value={password}
+        onChange={setPassword}
+        error={error}
+        describedBy={limited ? limitNoteId : undefined}
+      />
+      {limited && (
+        <p id={limitNoteId} className="text-sm text-amber-700 dark:text-amber-400">
+          This file has a download limit. A wrong password still uses up one download.
+        </p>
+      )}
+      {failure && (
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {failure}
+        </p>
+      )}
+      <button type="submit" disabled={busy} className="btn btn-primary">
+        <Unlock className="w-4 h-4" aria-hidden="true" />
+        {busy ? 'Decrypting...' : 'Decrypt and download'}
+      </button>
+    </form>
+  );
+}
+
+export function DecryptPanel(props: DecryptPanelProps) {
+  const { url, absoluteUrl, filename, size, limited, fromHint } = props;
+  const noteId = useId();
+  const tooBig = size > MAX_DECRYPT_BYTES;
+  const curl = curlCommand(absoluteUrl, filename);
 
   return (
     <section
@@ -145,36 +191,14 @@ export function DecryptPanel(props: DecryptPanelProps) {
           instead.
         </p>
       ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-          className="space-y-3"
-        >
-          <PasswordField
-            id="decrypt-password"
-            label="Password"
-            value={password}
-            onChange={setPassword}
-            error={error}
-            describedBy={limited ? `${noteId}-limit` : undefined}
-          />
-          {limited && (
-            <p id={`${noteId}-limit`} className="text-sm text-amber-700 dark:text-amber-400">
-              This file has a download limit. A wrong password still uses up one download.
-            </p>
-          )}
-          {failure && (
-            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-              {failure}
-            </p>
-          )}
-          <button type="submit" disabled={busy} className="btn btn-primary">
-            <Unlock className="w-4 h-4" aria-hidden="true" />
-            {busy ? 'Decrypting...' : 'Decrypt and download'}
-          </button>
-        </form>
+        <DecryptForm
+          url={url}
+          filename={filename}
+          limited={limited}
+          limitNoteId={`${noteId}-limit`}
+          onDecrypted={props.onDecrypted}
+          onAttempt={props.onAttempt}
+        />
       )}
 
       <CurlHelp command={curl} open={tooBig} />

@@ -85,12 +85,12 @@ describe('upload password', () => {
     expect(JSON.stringify({ ...sessionStorage })).not.toContain('s3cret-value');
   });
 
-  it.each([' leading', 'trailing ', 'tab\there'])('rejects %j and uploads nothing', async (bad) => {
+  it.each([' leading', 'trailing ', 'tab\there'])('rejects %j and uploads nothing', (bad) => {
     render(<UploadZone />);
     setPassword(bad);
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute('aria-invalid', 'true');
     const zone = dropZone();
-    await act(async () => {
+    act(() => {
       fireEvent.drop(zone, { dataTransfer: { files: [new File(['x'], 'a.txt')] } });
     });
     expect(MockXHR.last).toBeNull();
