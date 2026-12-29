@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type Dispatch } from 'react';
 import { Lock, Unlock } from 'lucide-react';
 import { PasswordField } from './PasswordField';
 import { MAX_DECRYPT_BYTES, curlCommand, toHeaderValue, validatePassword } from '../lib/password';
@@ -19,7 +19,7 @@ interface DecryptPanelProps {
   readonly limited: boolean;
   /** `true` when the page learned about the password only from the URL hint, which anyone can add. */
   readonly fromHint: boolean;
-  readonly onDecrypted: (result: Decrypted) => void;
+  readonly onDecrypted: Dispatch<Decrypted>;
   /** Called after a request that the server may have counted as a download. */
   readonly onAttempt: () => void;
   readonly onNotEncrypted: () => void;
@@ -39,41 +39,81 @@ function describeFailure(res: Response): string {
   return `The server answered ${res.status}. The file was not decrypted.`;
 }
 
+type Outcome = { decrypted: Decrypted } | { failure: string };
+
+/** One GET with the password. A wrong password costs a download on a limited file. */
+async function requestDecrypted(url: string, password: string, filename: string): Promise<Outcome> {
+  try {
+    const res = await fetch(url, { headers: { 'X-Decrypt-Password': toHeaderValue(password) } });
+    if (!res.ok) return { failure: describeFailure(res) };
+    const blob = await res.blob();
+    const contentType = res.headers.get('Content-Type') ?? 'application/octet-stream';
+    saveBlob(blob, filename);
+    return { decrypted: { blob, contentType } };
+  } catch {
+    return { failure: 'The request failed. Check your connection and try again.' };
+  }
+}
+
+function CurlHelp({ command, open }: { readonly command: string; readonly open: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    if (!(await copyText(command))) return;
+    setCopied(true);
+    setTimeout(() => {
+      setCopied(false);
+    }, 2000);
+  };
+  return (
+    <details open={open} className="text-sm">
+      <summary className="cursor-pointer font-medium">Use curl instead</summary>
+      <p className="mt-2 text-gray-600 dark:text-gray-400">
+        Set <code>PASSWORD</code> first, for example with <code>read -rs PASSWORD</code>, so it does
+        not end up in your shell history.
+      </p>
+      <div className="mt-2 flex items-start gap-2">
+        <code className="block flex-1 min-w-0 break-all bg-gray-200 dark:bg-gray-800 rounded p-2">
+          {command}
+        </code>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => {
+            void copy();
+          }}
+        >
+          {copied ? 'Copied!' : 'Copy'}
+        </button>
+      </div>
+    </details>
+  );
+}
+
 export function DecryptPanel(props: DecryptPanelProps) {
   const { url, absoluteUrl, filename, size, limited, fromHint } = props;
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [failure, setFailure] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
   const noteId = useId();
   const tooBig = size > MAX_DECRYPT_BYTES;
   const curl = curlCommand(absoluteUrl, filename);
 
-  const submit = async (e: React.SyntheticEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     const problem = validatePassword(password);
     setError(problem);
     setFailure(undefined);
     if (problem) return;
     setBusy(true);
-    try {
-      const res = await fetch(url, { headers: { 'X-Decrypt-Password': toHeaderValue(password) } });
-      if (res.ok) {
-        const blob = await res.blob();
-        const contentType = res.headers.get('Content-Type') ?? 'application/octet-stream';
-        saveBlob(blob, filename);
-        setPassword('');
-        props.onDecrypted({ blob, contentType });
-      } else {
-        setFailure(describeFailure(res));
-      }
-    } catch {
-      setFailure('The request failed. Check your connection and try again.');
-    } finally {
-      setBusy(false);
-      props.onAttempt();
+    const outcome = await requestDecrypted(url, password, filename);
+    if ('decrypted' in outcome) {
+      setPassword('');
+      props.onDecrypted(outcome.decrypted);
+    } else {
+      setFailure(outcome.failure);
     }
+    setBusy(false);
+    props.onAttempt();
   };
 
   return (
@@ -105,7 +145,13 @@ export function DecryptPanel(props: DecryptPanelProps) {
           instead.
         </p>
       ) : (
-        <form onSubmit={submit} className="space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+          className="space-y-3"
+        >
           <PasswordField
             id="decrypt-password"
             label="Password"
@@ -131,31 +177,7 @@ export function DecryptPanel(props: DecryptPanelProps) {
         </form>
       )}
 
-      <details open={tooBig} className="text-sm">
-        <summary className="cursor-pointer font-medium">Use curl instead</summary>
-        <p className="mt-2 text-gray-600 dark:text-gray-400">
-          Set <code>PASSWORD</code> first, for example with <code>read -rs PASSWORD</code>, so it
-          does not end up in your shell history.
-        </p>
-        <div className="mt-2 flex items-start gap-2">
-          <code className="block flex-1 min-w-0 break-all bg-gray-200 dark:bg-gray-800 rounded p-2">
-            {curl}
-          </code>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={async () => {
-              if (!(await copyText(curl))) return;
-              setCopied(true);
-              setTimeout(() => {
-                setCopied(false);
-              }, 2000);
-            }}
-          >
-            {copied ? 'Copied!' : 'Copy'}
-          </button>
-        </div>
-      </details>
+      <CurlHelp command={curl} open={tooBig} />
     </section>
   );
 }

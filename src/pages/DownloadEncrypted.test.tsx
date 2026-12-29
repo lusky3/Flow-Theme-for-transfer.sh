@@ -36,14 +36,15 @@ function stub(s: Server = {}) {
     const expected = Array.from(new TextEncoder().encode(s.password ?? 'right'), (b) =>
       String.fromCodePoint(b)
     ).join('');
-    if (sent !== expected || !s.plain) {
+    const plain = s.plain;
+    if (sent !== expected || !plain) {
       return Promise.resolve({ ok: false, status: 500, headers: new Headers() } as Response);
     }
     return Promise.resolve({
       ok: true,
       status: 200,
-      headers: new Headers({ 'Content-Type': s.plain.type }),
-      blob: () => Promise.resolve(new Blob([s.plain!.body])),
+      headers: new Headers({ 'Content-Type': plain.type }),
+      blob: () => Promise.resolve(new Blob([plain.body])),
     } as Response);
   });
   return { spy, gets };

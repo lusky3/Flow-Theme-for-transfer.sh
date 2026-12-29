@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, type Dispatch } from 'react';
 import { Upload, X, CheckCircle, AlertCircle, FileIcon, Loader2, Copy, Check } from 'lucide-react';
 import { getConfig, sitePath } from '../types/config';
 import { copyText } from '../lib/clipboard';
@@ -250,14 +250,14 @@ function FileList({ files, onRemove, downloadAllBase, archiveHasEncrypted }: Fil
 
 interface UploadOptionsProps {
   readonly open: boolean;
-  readonly onToggle: (_open: boolean) => void;
+  readonly onToggle: Dispatch<boolean>;
   readonly days: string;
   readonly downloads: string;
-  readonly onDays: (_v: string) => void;
-  readonly onDownloads: (_v: string) => void;
+  readonly onDays: Dispatch<string>;
+  readonly onDownloads: Dispatch<string>;
   readonly errors: { days?: string; downloads?: string };
   readonly password: string;
-  readonly onPassword: (_v: string) => void;
+  readonly onPassword: Dispatch<string>;
   readonly passwordError?: string;
   readonly rejected: boolean;
 }
@@ -269,7 +269,7 @@ interface NumberFieldProps {
   readonly id: string;
   readonly label: string;
   readonly value: string;
-  readonly onChange: (_v: string) => void;
+  readonly onChange: Dispatch<string>;
   readonly error?: string;
   readonly max: number;
 }
@@ -306,7 +306,7 @@ function NumberField({ id, label, value, onChange, error, max }: NumberFieldProp
 
 function PasswordOption(props: {
   readonly password: string;
-  readonly onPassword: (_v: string) => void;
+  readonly onPassword: Dispatch<string>;
   readonly error?: string;
 }) {
   const insecure = globalThis.location.protocol !== 'https:';

@@ -21,13 +21,23 @@ class MockXHR {
   }
 }
 
+function dropZone(): HTMLElement {
+  return screen.getByRole('button', { name: /Upload files by dropping/ });
+}
+
+function lastXhr(): MockXHR {
+  if (!MockXHR.last) throw new Error('no upload was started');
+  return MockXHR.last;
+}
+
 async function drop(name = 'a.txt') {
-  const zone = screen.getByText(/Drag & drop files here/).closest('button')!;
-  await act(async () => {
+  const zone = dropZone();
+  act(() => {
     fireEvent.drop(zone, { dataTransfer: { files: [new File(['x'], name)] } });
   });
-  await act(async () => {
+  await act(() => {
     MockXHR.last?.onload?.();
+    return Promise.resolve();
   });
 }
 
@@ -53,7 +63,7 @@ describe('upload password', () => {
     render(<UploadZone />);
     setPassword('pässwörd🔑');
     await drop();
-    const [name, value] = MockXHR.last!.setRequestHeader.mock.calls[0] as [string, string];
+    const [name, value] = lastXhr().setRequestHeader.mock.calls[0] as [string, string];
     expect(name).toBe('X-Encrypt-Password');
     expect(Array.from(value, (c) => c.charCodeAt(0))).toEqual(
       Array.from(new TextEncoder().encode('pässwörd🔑'))
@@ -79,7 +89,7 @@ describe('upload password', () => {
     render(<UploadZone />);
     setPassword(bad);
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute('aria-invalid', 'true');
-    const zone = screen.getByText(/Drag & drop files here/).closest('button')!;
+    const zone = dropZone();
     await act(async () => {
       fireEvent.drop(zone, { dataTransfer: { files: [new File(['x'], 'a.txt')] } });
     });

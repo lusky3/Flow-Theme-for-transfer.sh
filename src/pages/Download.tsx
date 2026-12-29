@@ -51,14 +51,34 @@ interface DecryptedViewProps {
  * a blob URL that only they read. Nothing is navigated to, and HTML and SVG are
  * only ever shown as source text or not at all.
  */
+/** What may be shown for a decrypted file: never SVG, only raster images, and text only up to the cap. */
+function SafePreview(props: {
+  readonly kind: PreviewKind;
+  readonly url: string;
+  readonly filename: string;
+  readonly type: string;
+}) {
+  const { kind, url, filename, type } = props;
+  if (kind === 'image') return <ImagePreview url={url} filename={filename} />;
+  if (kind === 'video') return <VideoPreview url={url} contentType={type} />;
+  if (kind === 'audio') return <AudioPreview url={url} filename={filename} />;
+  if (kind === 'code') return <CodePreview url={url} filename={filename} />;
+  if (kind === 'markdown') return <MarkdownPreview url={url} />;
+  return <GenericPreview filename={filename} contentType={type} />;
+}
+
+function decryptedPreviewKind(type: string, filename: string, size: number): PreviewKind {
+  const ext = filename.split('.').pop()?.toLowerCase();
+  if (type.includes('svg') || ext === 'svg') return 'generic';
+  const kind = resolvePreviewKind({ filename, contentType: type });
+  if (kind === 'image') return RASTER_IMAGES.has(type) ? kind : 'generic';
+  if (isTextKind(kind) && size > MAX_TEXT_PREVIEW_BYTES) return 'generic';
+  return kind;
+}
+
 function DecryptedView({ decrypted, filename }: DecryptedViewProps) {
   const type = decrypted.contentType.split(';')[0].trim().toLowerCase();
-  const kind = resolvePreviewKind({ filename, contentType: type });
-  const ext = filename.split('.').pop()?.toLowerCase();
-  const svg = type.includes('svg') || ext === 'svg';
-  let shown: PreviewKind = kind;
-  if (svg || (kind === 'image' && !RASTER_IMAGES.has(type))) shown = 'generic';
-  if (isTextKind(kind) && decrypted.blob.size > MAX_TEXT_PREVIEW_BYTES) shown = 'generic';
+  const shown = decryptedPreviewKind(type, filename, decrypted.blob.size);
   const blobType = isTextKind(shown) ? 'text/plain' : type;
   const url = useMemo(
     () =>
@@ -74,20 +94,7 @@ function DecryptedView({ decrypted, filename }: DecryptedViewProps) {
     [url]
   );
 
-  switch (shown) {
-    case 'image':
-      return <ImagePreview url={url} filename={filename} />;
-    case 'video':
-      return <VideoPreview url={url} contentType={type} />;
-    case 'audio':
-      return <AudioPreview url={url} filename={filename} />;
-    case 'code':
-      return <CodePreview url={url} filename={filename} />;
-    case 'markdown':
-      return <MarkdownPreview url={url} />;
-    default:
-      return <GenericPreview filename={filename} contentType={type} />;
-  }
+  return <SafePreview kind={shown} url={url} filename={filename} type={type} />;
 }
 
 function plural(n: string, one: string, many: string): string {
