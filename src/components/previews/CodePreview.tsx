@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { Highlight, themes } from 'prism-react-renderer';
 import { Copy, Check } from 'lucide-react';
 import { useFetchContent } from '../../hooks/useFetchContent';
+import { useReportPgp } from '../../hooks/useReportPgp';
 import { copyText } from '../../lib/clipboard';
 import { PreviewLoading, PreviewError } from './PreviewContainer';
 
 interface CodePreviewProps {
   readonly url: string;
   readonly filename: string;
+  readonly onPgp?: () => void;
 }
 
 function getLanguage(filename: string): string {
@@ -56,8 +58,9 @@ function getLanguage(filename: string): string {
   return languageMap[ext] || 'text';
 }
 
-export function CodePreview({ url, filename }: CodePreviewProps) {
+export function CodePreview({ url, filename, onPgp }: CodePreviewProps) {
   const { data: code, loading, error } = useFetchContent(url);
+  useReportPgp(code, onPgp);
 
   if (loading) return <PreviewLoading variant="dark" />;
   if (error) return <PreviewError message={error} variant="dark" />;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useReportPgp } from '../../hooks/useReportPgp';
 import { looksLikeText } from '../../lib/preview';
 import { CodeView } from './CodePreview';
 import { GenericPreview } from './GenericPreview';
@@ -8,6 +9,7 @@ interface SniffedPreviewProps {
   readonly url: string;
   readonly filename: string;
   readonly contentType: string;
+  readonly onPgp?: () => void;
 }
 
 type Sniffed = { url: string; text: string | null };
@@ -31,8 +33,9 @@ async function loadText(url: string, signal: AbortSignal): Promise<string | null
   }
 }
 
-export function SniffedPreview({ url, filename, contentType }: SniffedPreviewProps) {
+export function SniffedPreview({ url, filename, contentType, onPgp }: SniffedPreviewProps) {
   const [result, setResult] = useState<Sniffed | null>(null);
+  useReportPgp(result?.url === url ? result.text : null, onPgp);
 
   useEffect(() => {
     const controller = new AbortController();

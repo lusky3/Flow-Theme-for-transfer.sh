@@ -1,10 +1,12 @@
 import { useMemo } from 'react';
 import DOMPurify from 'dompurify';
 import { useFetchContent } from '../../hooks/useFetchContent';
+import { useReportPgp } from '../../hooks/useReportPgp';
 import { PreviewLoading, PreviewError, PreviewContainer } from './PreviewContainer';
 
 interface MarkdownPreviewProps {
   readonly url: string;
+  readonly onPgp?: () => void;
 }
 
 /** Quotes inside an attribute value would end it early. */
@@ -81,8 +83,9 @@ function parseMarkdown(md: string): string {
   return `<p class="my-4">${restored}</p>`;
 }
 
-export function MarkdownPreview({ url }: MarkdownPreviewProps) {
+export function MarkdownPreview({ url, onPgp }: MarkdownPreviewProps) {
   const { data: rawContent, loading, error } = useFetchContent(url);
+  useReportPgp(rawContent, onPgp);
   const content = useMemo(
     () => (rawContent ? DOMPurify.sanitize(parseMarkdown(rawContent)) : ''),
     [rawContent]

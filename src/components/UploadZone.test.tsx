@@ -417,8 +417,7 @@ describe('UploadZone', () => {
     const { container } = render(<UploadZone />);
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: null } });
-    const buttons = screen.getAllByRole('button');
-    expect(buttons).toHaveLength(1);
+    expect(screen.queryByRole('list', { name: 'Uploaded files' })).toBeNull();
   });
 
   it('renders completed file as link', async () => {
