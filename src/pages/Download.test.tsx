@@ -256,7 +256,8 @@ describe('DownloadPage', () => {
     });
     const modalDelete = screen
       .getAllByRole('button', { name: 'Delete' })
-      .find((btn) => btn.classList.contains('bg-red-600'))!;
+      .find((btn) => btn.classList.contains('bg-red-600'));
+    if (!modalDelete) throw new Error('no delete button in the modal');
     await act(async () => {
       fireEvent.click(modalDelete);
     });
