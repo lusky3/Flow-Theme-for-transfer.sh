@@ -1,8 +1,10 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, type Dispatch } from 'react';
 import { Upload, X, CheckCircle, AlertCircle, FileIcon, Loader2, Copy, Check } from 'lucide-react';
 import { getConfig, sitePath } from '../types/config';
 import { copyText } from '../lib/clipboard';
 import { createId } from '../lib/id';
+import { PasswordField } from './PasswordField';
+import { toHeaderValue, validatePassword, withEncryptedHint } from '../lib/password';
 import {
   describeLimits,
   hasErrors,
@@ -23,6 +25,7 @@ interface UploadedFile {
   deletionToken?: string;
   error?: string;
   limits: UploadLimits;
+  encrypted: boolean;
 }
 
 function formatBytes(bytes: number): string {
@@ -81,6 +84,7 @@ interface UploadResult {
 function createFileUploader(
   file: File,
   limits: UploadLimits,
+  password: string | undefined,
   onProgress: (progress: number) => void
 ): Promise<UploadResult> {
   return new Promise((resolve, reject) => {
@@ -105,6 +109,9 @@ function createFileUploader(
     xhr.onerror = () => reject(new Error('Upload failed'));
 
     xhr.open('PUT', './' + encodeFileName(file.name), true);
+    if (typeof password === 'string') {
+      xhr.setRequestHeader('X-Encrypt-Password', toHeaderValue(password));
+    }
     if (limits.maxDays !== undefined) xhr.setRequestHeader('Max-Days', String(limits.maxDays));
     if (limits.maxDownloads !== undefined) {
       xhr.setRequestHeader('Max-Downloads', String(limits.maxDownloads));
@@ -118,6 +125,12 @@ interface FileItemProps {
   readonly onRemove: (id: string) => void;
 }
 
+/** The link to hand out: files with a password carry a hint so the download page asks for it first. */
+function shareUrl(file: UploadedFile & { url?: string }): string {
+  const url = file.url ?? '';
+  return file.encrypted ? withEncryptedHint(url) : url;
+}
+
 function FileItem({ file, onRemove }: FileItemProps) {
   return (
     <li className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-900 rounded-lg">
@@ -128,14 +141,14 @@ function FileItem({ file, onRemove }: FileItemProps) {
           {file.status === 'complete' && file.url ? (
             <>
               <a
-                href={file.url}
+                href={shareUrl(file)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="font-medium truncate text-primary-600 dark:text-primary-400 hover:underline"
               >
                 {file.name}
               </a>
-              <CopyButton text={file.url} label="link" className="text-gray-400" />
+              <CopyButton text={shareUrl(file)} label="link" className="text-gray-400" />
             </>
           ) : (
             <span className="font-medium truncate">{file.name}</span>
@@ -153,7 +166,10 @@ function FileItem({ file, onRemove }: FileItemProps) {
         )}
 
         {file.status !== 'error' && (
-          <p className="text-xs text-gray-500 mt-1">{describeLimits(file.limits)}</p>
+          <p className="text-xs text-gray-500 mt-1">
+            {describeLimits(file.limits)}
+            {file.encrypted && ' · Password protected (share the password separately)'}
+          </p>
         )}
 
         {file.status === 'complete' && file.deletionToken && (
@@ -194,9 +210,10 @@ interface FileListProps {
   readonly files: UploadedFile[];
   readonly onRemove: (id: string) => void;
   readonly downloadAllBase: string | null;
+  readonly archiveHasEncrypted: boolean;
 }
 
-function FileList({ files, onRemove, downloadAllBase }: FileListProps) {
+function FileList({ files, onRemove, downloadAllBase, archiveHasEncrypted }: FileListProps) {
   return (
     <ul className="space-y-2 list-none" aria-label="Uploaded files">
       <div className="sr-only" aria-live="polite" aria-atomic="true">
@@ -212,13 +229,19 @@ function FileList({ files, onRemove, downloadAllBase }: FileListProps) {
       ))}
 
       {downloadAllBase && (
-        <li className="flex gap-2 pt-2 list-none">
+        <li className="flex flex-wrap gap-2 pt-2 list-none">
           <a href={`${downloadAllBase}.zip`} className="btn btn-secondary text-sm">
             Download all as ZIP
           </a>
           <a href={`${downloadAllBase}.tar.gz`} className="btn btn-secondary text-sm">
             Download all as TAR.GZ
           </a>
+          {archiveHasEncrypted && (
+            <p className="basis-full text-xs text-gray-500 dark:text-gray-400">
+              The archive holds password-protected files as encrypted PGP text, not as the original
+              files. Open them on their own download pages, or decrypt them with gpg.
+            </p>
+          )}
         </li>
       )}
     </ul>
@@ -227,12 +250,15 @@ function FileList({ files, onRemove, downloadAllBase }: FileListProps) {
 
 interface UploadOptionsProps {
   readonly open: boolean;
-  readonly onToggle: (_open: boolean) => void;
+  readonly onToggle: Dispatch<boolean>;
   readonly days: string;
   readonly downloads: string;
-  readonly onDays: (_v: string) => void;
-  readonly onDownloads: (_v: string) => void;
+  readonly onDays: Dispatch<string>;
+  readonly onDownloads: Dispatch<string>;
   readonly errors: { days?: string; downloads?: string };
+  readonly password: string;
+  readonly onPassword: Dispatch<string>;
+  readonly passwordError?: string;
   readonly rejected: boolean;
 }
 
@@ -243,7 +269,7 @@ interface NumberFieldProps {
   readonly id: string;
   readonly label: string;
   readonly value: string;
-  readonly onChange: (_v: string) => void;
+  readonly onChange: Dispatch<string>;
   readonly error?: string;
   readonly max: number;
 }
@@ -278,6 +304,43 @@ function NumberField({ id, label, value, onChange, error, max }: NumberFieldProp
   );
 }
 
+function PasswordOption(props: {
+  readonly password: string;
+  readonly onPassword: Dispatch<string>;
+  readonly error?: string;
+}) {
+  const insecure = globalThis.location.protocol !== 'https:';
+  return (
+    <div className="pb-4">
+      <PasswordField
+        id="opt-password"
+        label="Password (optional)"
+        value={props.password}
+        onChange={props.onPassword}
+        error={props.error}
+        autoComplete="new-password"
+        describedBy="opt-password-help"
+      />
+      <div
+        id="opt-password-help"
+        className="text-xs text-gray-500 dark:text-gray-400 mt-1 space-y-1"
+      >
+        <p>
+          The server encrypts the file with this password, so the server sees both the password and
+          the file while it is uploaded. Anyone who opens the link needs the password. Share it
+          separately, not in the link.
+        </p>
+        {insecure && (
+          <p className="text-red-600 dark:text-red-400 font-medium">
+            This page is not using HTTPS: the password and the file are sent unencrypted and can be
+            read on the way.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function UploadOptions(props: UploadOptionsProps) {
   const { open, onToggle, errors, rejected } = props;
   return (
@@ -307,6 +370,11 @@ function UploadOptions(props: UploadOptionsProps) {
           max={MAX_DOWNLOADS}
         />
       </div>
+      <PasswordOption
+        password={props.password}
+        onPassword={props.onPassword}
+        error={props.passwordError}
+      />
       <p className="text-xs text-gray-500 dark:text-gray-400 pb-2">
         Leave a field empty for no limit. Options apply to files you add after setting them. The
         server may also delete files earlier than you ask, so do not rely on a file being kept for
@@ -334,6 +402,7 @@ export function UploadZone() {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [days, setDays] = useState('');
   const [downloads, setDownloads] = useState('');
+  const [password, setPassword] = useState('');
   const [rejected, setRejected] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const config = getConfig();
@@ -343,7 +412,7 @@ export function UploadZone() {
   }, []);
 
   const uploadFile = useCallback(
-    async (file: File, limits: UploadLimits) => {
+    async (file: File, limits: UploadLimits, secret: string | undefined) => {
       const id = createId();
       const uploadedFile: UploadedFile = {
         id,
@@ -352,12 +421,13 @@ export function UploadZone() {
         progress: 0,
         status: 'uploading',
         limits,
+        encrypted: secret !== undefined,
       };
 
       setFiles((prev) => [...prev, uploadedFile]);
 
       try {
-        const result = await createFileUploader(file, limits, (progress) => {
+        const result = await createFileUploader(file, limits, secret, (progress) => {
           updateFile(id, { progress });
         });
         updateFile(id, {
@@ -375,7 +445,8 @@ export function UploadZone() {
   );
 
   const errors = validateLimits({ days, downloads });
-  const invalid = hasErrors(errors);
+  const passwordError = password === '' ? undefined : validatePassword(password);
+  const invalid = hasErrors(errors) || passwordError !== undefined;
 
   const handleFiles = useCallback(
     (fileList: FileList | null) => {
@@ -388,9 +459,10 @@ export function UploadZone() {
       }
       setRejected(false);
       const limits = toLimits({ days, downloads });
-      Array.from(fileList).forEach((f) => void uploadFile(f, limits));
+      const secret = password === '' ? undefined : password;
+      Array.from(fileList).forEach((f) => void uploadFile(f, limits, secret));
     },
-    [uploadFile, invalid, days, downloads]
+    [uploadFile, invalid, days, downloads, password]
   );
 
   const handleDrop = useCallback(
@@ -434,6 +506,9 @@ export function UploadZone() {
         onDays={setDays}
         onDownloads={setDownloads}
         errors={errors}
+        password={password}
+        onPassword={setPassword}
+        passwordError={passwordError}
         rejected={rejected && invalid}
       />
 
@@ -476,7 +551,12 @@ export function UploadZone() {
       </button>
 
       {files.length > 0 && (
-        <FileList files={files} onRemove={removeFile} downloadAllBase={downloadAllBase} />
+        <FileList
+          files={files}
+          onRemove={removeFile}
+          downloadAllBase={downloadAllBase}
+          archiveHasEncrypted={completedFiles.some((f) => f.encrypted)}
+        />
       )}
     </div>
   );

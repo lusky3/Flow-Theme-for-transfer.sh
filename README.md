@@ -31,6 +31,7 @@ Modern web frontend for [transfer.sh](https://github.com/dutchcoders/transfer.sh
 
 - Drag-and-drop file upload with progress indicators
 - Expiry and download limit options for uploads, and what is left shown on the download page
+- Optional password for uploads (server-side encryption), with in-browser decrypt on the download page
 - Dark / Light / System theme support
 - File previews (images, video, audio, code with syntax highlighting, markdown)
 - Mobile responsive design
@@ -51,6 +52,24 @@ curl -sI https://transfer.sh/<id>/hello.txt | grep -i '^x-remaining'
 The download page reads `X-Remaining-Days` and `X-Remaining-Downloads` with one `HEAD` request and shows what is left. It reads them again after you press Download or ask for a preview, and says so clearly when the file is no longer available. A page view never uses up a download, and a limited file is not previewed until you ask for it.
 
 The server can also delete files on its own schedule (`--purge-days`), so a file may disappear before the time you asked for.
+
+## Passwords
+
+The **Options** section also has an optional password. How it works, so you can decide whether it fits:
+
+- The **server** encrypts the file (PGP, `X-Encrypt-Password`), so the server sees the password and the file while they are uploaded. This protects the stored file, not the upload. On a page that is not HTTPS the theme warns that both are sent unencrypted.
+- The password is sent as UTF-8 bytes, so `curl -H "X-Decrypt-Password: ..."` with the same text works. Control characters and leading or trailing spaces are rejected, because HTTP strips them.
+- It is never put in a URL, the copied link, storage or the console. Share it separately from the link.
+- Links copied from the theme for these files end in `#encrypted`. The download page then asks for the password first and loads no preview. The hint is only a display aid and anyone can remove or add it: without it the page recognises PGP text when a preview loads anyway, and always offers "This file has a password" on `text/plain` files.
+- To decrypt, the page sends the password with `fetch`, saves the result under the original file name and may preview it with the usual safe viewers. Decrypted HTML and SVG are never rendered. A wrong password makes the server return an error and still uses up one download of a limited file; the page says so before you submit.
+- Known limitation: on Linux WebKit-based browsers, a password with non-ASCII characters set from the page may not match `curl -H "X-Decrypt-Password: ..."` with the same text, because those browsers re-encode header characters. The page itself can still decrypt such a file. Use an ASCII-only password if the file will be fetched with curl. Chromium and Firefox send the bytes unchanged. Safari on macOS has not been tested.
+- The browser holds the whole file in memory, so the page decrypts files up to 50 MB and shows the `curl` command for larger ones.
+- ZIP and TAR.GZ archives contain password-protected files as encrypted PGP text; the upload list says so.
+
+```bash
+curl -H "X-Encrypt-Password: my secret" --upload-file ./hello.txt https://transfer.sh/hello.txt
+curl -H "X-Decrypt-Password: my secret" -o hello.txt https://transfer.sh/<id>/hello.txt
+```
 
 ## Tech Stack
 

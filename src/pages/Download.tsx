@@ -1,5 +1,5 @@
 import { Download, Copy, Check, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { ImagePreview } from '../components/previews/ImagePreview';
@@ -14,6 +14,8 @@ import { useTheme } from '../hooks/useTheme';
 import { useDownloadLimits } from '../hooks/useDownloadLimits';
 import { PreviewLoading } from '../components/previews/PreviewContainer';
 import { copyText } from '../lib/clipboard';
+import { DecryptPanel, type Decrypted } from '../components/DecryptPanel';
+import { hasEncryptedHint } from '../lib/password';
 import {
   resolvePreviewKind,
   type PreviewKind,
@@ -34,6 +36,66 @@ function formatBytes(bytes: number): string {
 
 /** Time for the server to count a download before the limits are read again. */
 const REFRESH_DELAY_MS = 1500;
+
+type Encrypted = 'unknown' | 'yes' | 'no';
+
+const RASTER_IMAGES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
+
+interface DecryptedViewProps {
+  readonly decrypted: Decrypted;
+  readonly filename: string;
+}
+
+/**
+ * The decrypted bytes go through the same preview components as any file, via
+ * a blob URL that only they read. Nothing is navigated to, and HTML and SVG are
+ * only ever shown as source text or not at all.
+ */
+/** What may be shown for a decrypted file: never SVG, only raster images, and text only up to the cap. */
+function SafePreview(props: {
+  readonly kind: PreviewKind;
+  readonly url: string;
+  readonly filename: string;
+  readonly type: string;
+}) {
+  const { kind, url, filename, type } = props;
+  if (kind === 'image') return <ImagePreview url={url} filename={filename} />;
+  if (kind === 'video') return <VideoPreview url={url} contentType={type} />;
+  if (kind === 'audio') return <AudioPreview url={url} filename={filename} />;
+  if (kind === 'code') return <CodePreview url={url} filename={filename} />;
+  if (kind === 'markdown') return <MarkdownPreview url={url} />;
+  return <GenericPreview filename={filename} contentType={type} />;
+}
+
+function decryptedPreviewKind(type: string, filename: string, size: number): PreviewKind {
+  const ext = filename.split('.').pop()?.toLowerCase();
+  if (type.includes('svg') || ext === 'svg') return 'generic';
+  const kind = resolvePreviewKind({ filename, contentType: type });
+  if (kind === 'image') return RASTER_IMAGES.has(type) ? kind : 'generic';
+  if (isTextKind(kind) && size > MAX_TEXT_PREVIEW_BYTES) return 'generic';
+  return kind;
+}
+
+function DecryptedView({ decrypted, filename }: DecryptedViewProps) {
+  const type = decrypted.contentType.split(';')[0].trim().toLowerCase();
+  const shown = decryptedPreviewKind(type, filename, decrypted.blob.size);
+  const blobType = isTextKind(shown) ? 'text/plain' : type;
+  const url = useMemo(
+    () =>
+      shown === 'generic'
+        ? ''
+        : URL.createObjectURL(new Blob([decrypted.blob], { type: blobType })),
+    [decrypted.blob, blobType, shown]
+  );
+  useEffect(
+    () => () => {
+      if (url) URL.revokeObjectURL(url);
+    },
+    [url]
+  );
+
+  return <SafePreview kind={shown} url={url} filename={filename} type={type} />;
+}
 
 function plural(n: string, one: string, many: string): string {
   return `${n} ${n === '1' ? one : many}`;
@@ -100,6 +162,14 @@ export function DownloadPage() {
   const limits = useDownloadLimits(downloadUrl);
   const [previewApproved, setPreviewApproved] = useState(false);
   const { refresh } = limits;
+  const [encrypted, setEncrypted] = useState<Encrypted>(() =>
+    hasEncryptedHint(globalThis.location.hash) ? 'yes' : 'unknown'
+  );
+  const [fromHint] = useState(() => hasEncryptedHint(globalThis.location.hash));
+  const [decrypted, setDecrypted] = useState<Decrypted | null>(null);
+  const markEncrypted = () => {
+    setEncrypted('yes');
+  };
 
   // An approved preview is a GET, which the server counts: read the limits again.
   useEffect(() => {
@@ -203,6 +273,10 @@ export function DownloadPage() {
     }
 
     if (limits.status === 'gone') return null;
+    // A file with a password is not fetched until it is decrypted.
+    if (encrypted === 'yes') {
+      return decrypted ? <DecryptedView decrypted={decrypted} filename={config.filename} /> : null;
+    }
 
     const sniff = shouldSniffText(config) && size <= MAX_TEXT_PREVIEW_BYTES;
     // Every preview below makes at least one GET, which counts as a download.
@@ -220,9 +294,9 @@ export function DownloadPage() {
       case 'audio':
         return <AudioPreview url={downloadUrl} filename={config.filename} />;
       case 'code':
-        return <CodePreview url={downloadUrl} filename={config.filename} />;
+        return <CodePreview url={downloadUrl} filename={config.filename} onPgp={markEncrypted} />;
       case 'markdown':
-        return <MarkdownPreview url={downloadUrl} />;
+        return <MarkdownPreview url={downloadUrl} onPgp={markEncrypted} />;
       default:
         if (sniff) {
           return (
@@ -230,6 +304,7 @@ export function DownloadPage() {
               url={downloadUrl}
               filename={config.filename}
               contentType={config.contentType}
+              onPgp={markEncrypted}
             />
           );
         }
@@ -306,6 +381,34 @@ export function DownloadPage() {
           {/* Preview */}
           <div className="mb-6">{renderPreview()}</div>
 
+          {encrypted === 'yes' && limits.status !== 'gone' && !decrypted && (
+            <div className="mb-6">
+              <DecryptPanel
+                url={downloadUrl}
+                absoluteUrl={absoluteUrl}
+                filename={config.filename}
+                size={Number.parseInt(config.contentLength, 10) || 0}
+                limited={limits.status !== 'unlimited'}
+                fromHint={fromHint}
+                onDecrypted={setDecrypted}
+                onAttempt={() => {
+                  setTimeout(refresh, REFRESH_DELAY_MS);
+                }}
+                onNotEncrypted={() => {
+                  setEncrypted('no');
+                }}
+              />
+            </div>
+          )}
+          {encrypted === 'unknown' && config.contentType.toLowerCase().startsWith('text/plain') && (
+            <p className="mb-6 text-sm text-gray-600 dark:text-gray-400">
+              Does this file need a password?{' '}
+              <button type="button" onClick={markEncrypted} className="underline">
+                This file has a password
+              </button>
+            </p>
+          )}
+
           {/* Actions */}
           <div className="flex flex-wrap gap-3">
             <a
@@ -315,7 +418,7 @@ export function DownloadPage() {
               className="btn btn-primary"
             >
               <Download className="w-4 h-4" />
-              Download
+              {encrypted === 'yes' ? 'Download encrypted file' : 'Download'}
             </a>
 
             <button onClick={handleCopy} className="btn btn-secondary">
