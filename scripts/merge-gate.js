@@ -10,7 +10,8 @@
  *
  * Automatically includes `.github/workflows/e2e.yml` once that workflow file
  * exists on the base branch or PR head commit, and does not wait for it while
- * the file does not exist.
+ * the file does not exist. Once it exists, each of its jobs (one per browser plus
+ * the Go embed job) is required by name.
  */
 
 import { pathToFileURL } from 'node:url';
@@ -28,7 +29,14 @@ export const ALWAYS_REQUIRED_WORKFLOWS = Object.freeze([
 
 export const OPTIONAL_E2E_WORKFLOW = Object.freeze({
   path: '.github/workflows/e2e.yml',
-  requiredJobs: [],
+  // Names must match the job names in e2e.yml (the matrix job name includes the
+  // browser). Removing or renaming one makes the gate fail.
+  requiredJobs: [
+    'Real transfer.sh server (chromium)',
+    'Real transfer.sh server (firefox)',
+    'Real transfer.sh server (webkit)',
+    'Go embed (transfer.sh built with the theme compiled in)',
+  ],
 });
 
 const ALLOWED_NON_REQUIRED_JOB_CONCLUSIONS = new Set(['success', 'skipped']);

@@ -1,9 +1,8 @@
 // End-to-end tests: the built theme (dist/) served by a real transfer.sh
-// binary and driven by Chromium. Run with: npm run test:e2e
+// binary and driven by Chromium, Firefox or WebKit (E2E_BROWSER). Run with: npm run test:e2e
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { PORT, lanAddress, putFile, startServer } from './helpers.mjs';
+import { PORT, lanAddress, launchBrowser, putFile, startServer } from './helpers.mjs';
 
 const LAN = lanAddress();
 const BASE = `http://${LAN}:${PORT}`;
@@ -22,7 +21,7 @@ let browser;
 before(async () => {
   assert.ok(LAN, 'no non-loopback IPv4 address found; the plain-http test needs one');
   server = await startServer();
-  browser = await chromium.launch({ channel: process.env.E2E_CHROMIUM_CHANNEL || undefined });
+  browser = await launchBrowser();
 });
 
 after(async () => {

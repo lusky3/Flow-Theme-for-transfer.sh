@@ -4,8 +4,7 @@
 //  2. a phone-sized viewport (nothing may make the page wider than the screen).
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { lanAddress, putFile, startPrefixProxy, startServer } from './helpers.mjs';
+import { lanAddress, launchBrowser, putFile, startPrefixProxy, startServer } from './helpers.mjs';
 
 const LAN = lanAddress();
 const PLAIN_PORT = Number(process.env.E2E_MOBILE_PORT || 18084);
@@ -29,7 +28,7 @@ before(async () => {
     targetPort: BACKEND_PORT,
     port: PROXY_PORT,
   });
-  browser = await chromium.launch({ channel: process.env.E2E_CHROMIUM_CHANNEL || undefined });
+  browser = await launchBrowser();
 });
 
 after(async () => {
