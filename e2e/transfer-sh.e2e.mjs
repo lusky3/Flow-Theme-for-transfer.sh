@@ -314,6 +314,11 @@ describe('files with Max-Downloads (a preview must not use up a download)', () =
       // type adds ".html") instead of the link's download attribute; the other engines use
       // the attribute. The bytes are what matters, so compare the name only elsewhere.
       if (BROWSER_NAME !== 'webkit') assert.equal(download.suggestedFilename(), name);
+      // The server counts the download when it has sent the file; WebKit can hand the file
+      // over a moment earlier than that, so poll the count (HEAD does not spend a download).
+      for (let i = 0; i < 50 && (await remaining(url)) !== '0'; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
       assert.equal((await fetch(url)).status, 404, 'the one allowed download is now spent');
     });
   }
