@@ -3,6 +3,15 @@ import { Upload, X, CheckCircle, AlertCircle, FileIcon, Loader2, Copy, Check } f
 import { getConfig, sitePath } from '../types/config';
 import { copyText } from '../lib/clipboard';
 import { createId } from '../lib/id';
+import {
+  describeLimits,
+  hasErrors,
+  toLimits,
+  validateLimits,
+  MAX_DAYS,
+  MAX_DOWNLOADS,
+  type UploadLimits,
+} from '../lib/uploadOptions';
 
 interface UploadedFile {
   id: string;
@@ -13,6 +22,7 @@ interface UploadedFile {
   url?: string;
   deletionToken?: string;
   error?: string;
+  limits: UploadLimits;
 }
 
 function formatBytes(bytes: number): string {
@@ -70,6 +80,7 @@ interface UploadResult {
 
 function createFileUploader(
   file: File,
+  limits: UploadLimits,
   onProgress: (progress: number) => void
 ): Promise<UploadResult> {
   return new Promise((resolve, reject) => {
@@ -94,6 +105,10 @@ function createFileUploader(
     xhr.onerror = () => reject(new Error('Upload failed'));
 
     xhr.open('PUT', './' + encodeFileName(file.name), true);
+    if (limits.maxDays !== undefined) xhr.setRequestHeader('Max-Days', String(limits.maxDays));
+    if (limits.maxDownloads !== undefined) {
+      xhr.setRequestHeader('Max-Downloads', String(limits.maxDownloads));
+    }
     xhr.send(file);
   });
 }
@@ -135,6 +150,10 @@ function FileItem({ file, onRemove }: FileItemProps) {
             max={100}
             aria-label={`Upload progress: ${file.progress}%`}
           />
+        )}
+
+        {file.status !== 'error' && (
+          <p className="text-xs text-gray-500 mt-1">{describeLimits(file.limits)}</p>
         )}
 
         {file.status === 'complete' && file.deletionToken && (
@@ -206,6 +225,98 @@ function FileList({ files, onRemove, downloadAllBase }: FileListProps) {
   );
 }
 
+interface UploadOptionsProps {
+  readonly open: boolean;
+  readonly onToggle: (open: boolean) => void;
+  readonly days: string;
+  readonly downloads: string;
+  readonly onDays: (v: string) => void;
+  readonly onDownloads: (v: string) => void;
+  readonly errors: { days?: string; downloads?: string };
+  readonly rejected: boolean;
+}
+
+const INPUT_CLASS =
+  'w-full px-3 py-2 border rounded-lg bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 aria-[invalid=true]:border-red-500';
+
+interface NumberFieldProps {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (v: string) => void;
+  readonly error?: string;
+  readonly max: number;
+}
+
+function NumberField({ id, label, value, onChange, error, max }: NumberFieldProps) {
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium mb-1">
+        {label}
+      </label>
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="No limit"
+        maxLength={String(max).length + 2}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={INPUT_CLASS}
+      />
+      {error && (
+        <p id={`${id}-error`} className="text-xs text-red-600 dark:text-red-400 mt-1">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function UploadOptions(props: UploadOptionsProps) {
+  const { open, onToggle, errors, rejected } = props;
+  return (
+    <details
+      open={open}
+      onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}
+      className="rounded-lg border border-gray-200 dark:border-gray-800 px-4 py-2"
+    >
+      <summary className="cursor-pointer text-sm font-medium py-1">Options</summary>
+      <div className="grid gap-4 sm:grid-cols-2 pt-3 pb-2">
+        <NumberField
+          id="opt-days"
+          label="Expires after (days)"
+          value={props.days}
+          onChange={props.onDays}
+          error={errors.days}
+          max={MAX_DAYS}
+        />
+        <NumberField
+          id="opt-downloads"
+          label="Maximum downloads"
+          value={props.downloads}
+          onChange={props.onDownloads}
+          error={errors.downloads}
+          max={MAX_DOWNLOADS}
+        />
+      </div>
+      <p className="text-xs text-gray-500 dark:text-gray-400 pb-2">
+        Leave a field empty for no limit. Options apply to files you add after setting them. The
+        server may also delete files earlier than you ask, so do not rely on a file being kept for
+        the full time.
+      </p>
+      {rejected && (
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400 pb-2">
+          Nothing was uploaded. Fix the options above and add the files again.
+        </p>
+      )}
+    </details>
+  );
+}
+
 /** `<id>/<file>` of an upload URL, without the origin or the path prefix the server adds. */
 function archiveEntry(url: string, webAddress: string): string {
   const prefix = sitePath(webAddress);
@@ -216,6 +327,10 @@ function archiveEntry(url: string, webAddress: string): string {
 export function UploadZone() {
   const [isDragging, setIsDragging] = useState(false);
   const [files, setFiles] = useState<UploadedFile[]>([]);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [days, setDays] = useState('');
+  const [downloads, setDownloads] = useState('');
+  const [rejected, setRejected] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const config = getConfig();
 
@@ -224,7 +339,7 @@ export function UploadZone() {
   }, []);
 
   const uploadFile = useCallback(
-    async (file: File) => {
+    async (file: File, limits: UploadLimits) => {
       const id = createId();
       const uploadedFile: UploadedFile = {
         id,
@@ -232,12 +347,15 @@ export function UploadZone() {
         size: file.size,
         progress: 0,
         status: 'uploading',
+        limits,
       };
 
       setFiles((prev) => [...prev, uploadedFile]);
 
       try {
-        const result = await createFileUploader(file, (progress) => updateFile(id, { progress }));
+        const result = await createFileUploader(file, limits, (progress) =>
+          updateFile(id, { progress })
+        );
         updateFile(id, {
           status: 'complete',
           url: result.url,
@@ -252,12 +370,23 @@ export function UploadZone() {
     [updateFile]
   );
 
+  const errors = validateLimits({ days, downloads });
+  const invalid = hasErrors(errors);
+
   const handleFiles = useCallback(
     (fileList: FileList | null) => {
       if (!fileList) return;
-      Array.from(fileList).forEach(uploadFile);
+      if (invalid) {
+        // Nothing is sent with options the server would ignore.
+        setOptionsOpen(true);
+        setRejected(true);
+        return;
+      }
+      setRejected(false);
+      const limits = toLimits({ days, downloads });
+      Array.from(fileList).forEach((f) => void uploadFile(f, limits));
     },
-    [uploadFile]
+    [uploadFile, invalid, days, downloads]
   );
 
   const handleDrop = useCallback(
@@ -293,6 +422,17 @@ export function UploadZone() {
 
   return (
     <div className="space-y-4">
+      <UploadOptions
+        open={optionsOpen}
+        onToggle={setOptionsOpen}
+        days={days}
+        downloads={downloads}
+        onDays={setDays}
+        onDownloads={setDownloads}
+        errors={errors}
+        rejected={rejected && invalid}
+      />
+
       <button
         type="button"
         onDrop={handleDrop}
