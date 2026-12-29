@@ -3,6 +3,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { chromium, firefox, webkit } from 'playwright';
 
 export const PORT = Number(process.env.E2E_PORT || 18080);
 
@@ -113,4 +114,16 @@ export async function startPrefixProxy({ prefix, targetPort, port }) {
       proxy.close();
     },
   };
+}
+
+const BROWSERS = { chromium, firefox, webkit };
+
+/** The browser under test, chosen with E2E_BROWSER (chromium by default). */
+export const BROWSER_NAME = process.env.E2E_BROWSER || 'chromium';
+
+export async function launchBrowser() {
+  const type = BROWSERS[BROWSER_NAME];
+  if (!type) throw new Error(`E2E_BROWSER must be one of ${Object.keys(BROWSERS).join(', ')}`);
+  const channel = BROWSER_NAME === 'chromium' ? process.env.E2E_CHROMIUM_CHANNEL : undefined;
+  return type.launch({ channel: channel || undefined });
 }

@@ -4,8 +4,7 @@
 //  2. a phone-sized viewport (nothing may make the page wider than the screen).
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { lanAddress, putFile, startPrefixProxy, startServer } from './helpers.mjs';
+import { lanAddress, launchBrowser, putFile, startPrefixProxy, startServer } from './helpers.mjs';
 
 const LAN = lanAddress();
 const PLAIN_PORT = Number(process.env.E2E_MOBILE_PORT || 18084);
@@ -29,7 +28,7 @@ before(async () => {
     targetPort: BACKEND_PORT,
     port: PROXY_PORT,
   });
-  browser = await chromium.launch({ channel: process.env.E2E_CHROMIUM_CHANNEL || undefined });
+  browser = await launchBrowser();
 });
 
 after(async () => {
@@ -132,7 +131,11 @@ describe(`behind a path prefix (${PREFIX}, stripped by the proxy)`, () => {
     await page.getByRole('heading', { name: 'a.txt' }).waitFor({ timeout: 10000 });
     await page.getByText('alpha').waitFor();
     const download = await page.getByRole('link', { name: 'Download' }).getAttribute('href');
-    assert.equal(new URL(download, hrefA).pathname, new URL(hrefA).pathname);
+    // the Download link uses /download/ (always the file, never the preview page), under the prefix
+    assert.equal(
+      new URL(download, hrefA).pathname,
+      new URL(hrefA).pathname.replace(`${PREFIX}/`, `${PREFIX}/download/`)
+    );
     assert.equal(await (await fetch(new URL(download, hrefA).href)).text(), 'alpha\n');
 
     await page.getByRole('button', { name: 'Delete', exact: true }).click();

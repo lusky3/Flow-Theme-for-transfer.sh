@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -27,7 +28,11 @@ const PASSING_SECURITY_JOBS = [
   { name: 'Snyk Security Scan', status: 'completed', conclusion: 'skipped' },
 ];
 
-const PASSING_E2E_JOBS = [{ name: 'Real Server E2E', status: 'completed', conclusion: 'success' }];
+const PASSING_E2E_JOBS = OPTIONAL_E2E_WORKFLOW.requiredJobs.map((name) => ({
+  name,
+  status: 'completed',
+  conclusion: 'success',
+}));
 
 const silentLog = (message) => Boolean(message);
 
@@ -149,10 +154,30 @@ describe('merge-gate', () => {
 
     it('fails if all jobs in e2e.yml are skipped', () => {
       const result = evaluateWorkflowJobs(OPTIONAL_E2E_WORKFLOW, [
-        { name: 'e2e', status: 'completed', conclusion: 'skipped' },
+        ...OPTIONAL_E2E_WORKFLOW.requiredJobs.map((name) => ({
+          name,
+          status: 'completed',
+          conclusion: 'skipped',
+        })),
       ]);
       assert.equal(result.state, 'failed');
-      assert.match(result.reason, /no successful jobs/);
+      assert.match(result.reason, /Required job .* concluded with "skipped"/);
+    });
+
+    it('fails when a required e2e job is renamed or removed', () => {
+      const [, ...rest] = PASSING_E2E_JOBS;
+      const result = evaluateWorkflowJobs(OPTIONAL_E2E_WORKFLOW, rest);
+      assert.equal(result.state, 'failed');
+      assert.match(result.reason, /Required job "Real transfer\.sh server \(chromium\)" is missing/);
+    });
+
+    it('requires exactly the jobs that e2e.yml defines', () => {
+      const yml = readFileSync(new URL('../.github/workflows/e2e.yml', import.meta.url), 'utf8');
+      for (const job of OPTIONAL_E2E_WORKFLOW.requiredJobs) {
+        const template = job.replace(/\((chromium|firefox|webkit)\)$/, '(${{ matrix.browser }})');
+        assert.ok(yml.includes(`name: ${template}`), `${job} is not a job name in e2e.yml`);
+      }
+      assert.match(yml, /browser: \[chromium, firefox, webkit\]/);
     });
   });
 

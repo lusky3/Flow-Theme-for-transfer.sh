@@ -16,9 +16,13 @@ env:
 
 jobs:
   e2e:
-    name: Real transfer.sh server
+    name: Real transfer.sh server (${{ matrix.browser }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@v7
 
@@ -42,11 +46,14 @@ jobs:
           echo "${TRANSFERSH_SHA256}  $RUNNER_TEMP/transfersh/transfersh" | sha256sum --check -
           chmod +x "$RUNNER_TEMP/transfersh/transfersh"
 
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Run E2E tests
+      - name: Install ${{ matrix.browser }}
         env:
+          BROWSER: ${{ matrix.browser }}
+        run: npx playwright install --with-deps "$BROWSER"
+
+      - name: Run E2E tests in ${{ matrix.browser }}
+        env:
+          E2E_BROWSER: ${{ matrix.browser }}
           TRANSFERSH_BIN: ${{ runner.temp }}/transfersh/transfersh
         run: npm run test:e2e
 

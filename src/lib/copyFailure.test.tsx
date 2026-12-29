@@ -6,7 +6,12 @@ import { CodePreview } from '../components/previews/CodePreview';
 import { UploadZone } from '../components/UploadZone';
 import { copyText } from './clipboard';
 import { createId } from './id';
-import { resolveDownloadUrl, resolvePreviewKind, getExtension } from './preview';
+import {
+  toDirectDownloadUrl,
+  resolveDownloadUrl,
+  resolvePreviewKind,
+  getExtension,
+} from './preview';
 import type { DownloadConfig } from '../types/config';
 
 function breakClipboard() {
@@ -136,5 +141,14 @@ describe('lib edge cases', () => {
     expect(
       resolvePreviewKind({ filename: 'x', contentType: 'application/pdf', previewType: 'sandbox' })
     ).toBe('generic');
+  });
+});
+
+describe('toDirectDownloadUrl', () => {
+  it('inserts /download/ before the token and name, keeping any prefix', () => {
+    expect(toDirectDownloadUrl('/abc/f.txt')).toBe('/download/abc/f.txt');
+    expect(toDirectDownloadUrl('/ts/abc/f.txt')).toBe('/ts/download/abc/f.txt');
+    expect(toDirectDownloadUrl('https://h/abc/f%20x.txt')).toBe('https://h/download/abc/f%20x.txt');
+    expect(toDirectDownloadUrl('oops')).toBe('oops');
   });
 });

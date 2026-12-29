@@ -59,7 +59,10 @@ describe('DownloadPage', () => {
   it('renders download button', () => {
     render(<DownloadPage />);
     const downloadLink = screen.getByRole('link', { name: /Download/i });
-    expect(downloadLink).toHaveAttribute('href', 'https://transfer.sh/abc123/test-file.txt');
+    expect(downloadLink).toHaveAttribute(
+      'href',
+      'https://transfer.sh/download/abc123/test-file.txt'
+    );
     expect(downloadLink).toHaveAttribute('download', 'test-file.txt');
   });
 

@@ -56,7 +56,7 @@ npm run build
 # Preview production build
 npm run preview
 
-# End-to-end test against a real transfer.sh binary (needs `npx playwright install chromium`)
+# End-to-end test against a real transfer.sh binary (needs `npx playwright install chromium`; set `E2E_BROWSER=firefox` or `webkit` to run another browser)
 npm run build && TRANSFERSH_BIN=/path/to/transfersh npm run test:e2e
 ```
 
