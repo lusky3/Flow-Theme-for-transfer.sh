@@ -1,5 +1,5 @@
 import { Download, Copy, Check, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { ImagePreview } from '../components/previews/ImagePreview';
@@ -32,6 +32,62 @@ function formatBytes(bytes: number): string {
   return Number.parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 }
 
+/** Time for the server to count a download before the limits are read again. */
+const REFRESH_DELAY_MS = 1500;
+
+function plural(n: string, one: string, many: string): string {
+  return `${n} ${n === '1' ? one : many}`;
+}
+
+interface LimitsNoticeProps {
+  readonly status: string;
+  readonly remainingDownloads: string | null;
+  readonly remainingDays: string | null;
+}
+
+/** What the server says is left. The server may also purge files early, so expiry is never a promise. */
+function LimitsNotice({ status, remainingDownloads, remainingDays }: LimitsNoticeProps) {
+  let content: React.ReactNode = null;
+  if (status === 'gone') {
+    content = (
+      <p className="font-medium text-red-600 dark:text-red-400">
+        This file is no longer available. It has used its last download, expired or been deleted.
+      </p>
+    );
+  } else if (remainingDownloads !== null || remainingDays !== null) {
+    const none = remainingDownloads === '0';
+    content = (
+      <ul className="list-none flex flex-wrap gap-x-4 gap-y-1">
+        {remainingDownloads !== null && (
+          <li className={none ? 'font-medium text-red-600 dark:text-red-400' : undefined}>
+            {none
+              ? 'No downloads left'
+              : `${plural(remainingDownloads, 'download', 'downloads')} left`}
+          </li>
+        )}
+        {remainingDays !== null && (
+          <li>
+            {remainingDays === '0'
+              ? 'Expires within a day'
+              : `Expires in ${plural(remainingDays, 'day', 'days')}`}
+            <span className="sr-only">, the server may remove it sooner</span>
+          </li>
+        )}
+      </ul>
+    );
+  }
+  return (
+    <div
+      aria-live="polite"
+      aria-label="Time and downloads left"
+      className="mt-2 text-sm text-gray-600 dark:text-gray-300"
+      data-testid="limits-notice"
+    >
+      {content}
+    </div>
+  );
+}
+
 export function DownloadPage() {
   useTheme();
   const config = getConfig<DownloadConfig>();
@@ -39,6 +95,20 @@ export function DownloadPage() {
   const absoluteUrl = new URL(downloadUrl, globalThis.location.href).href;
   const limits = useDownloadLimits(downloadUrl);
   const [previewApproved, setPreviewApproved] = useState(false);
+  const { refresh } = limits;
+
+  // An approved preview is a GET, which the server counts: read the limits again.
+  useEffect(() => {
+    if (!previewApproved) return;
+    const timer = setTimeout(refresh, REFRESH_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [previewApproved, refresh]);
+
+  const handleDownloadClick = () => {
+    setTimeout(refresh, REFRESH_DELAY_MS);
+  };
   const [copied, setCopied] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionToken, setDeletionToken] = useState('');
@@ -119,6 +189,8 @@ export function DownloadPage() {
         </output>
       );
     }
+
+    if (limits.status === 'gone') return null;
 
     const sniff = shouldSniffText(config) && size <= MAX_TEXT_PREVIEW_BYTES;
     // Every preview below makes at least one GET, which counts as a download.
@@ -212,6 +284,11 @@ export function DownloadPage() {
               <span>{config.contentType}</span>
               <span>{formatBytes(Number.parseInt(config.contentLength, 10) || 0)}</span>
             </div>
+            <LimitsNotice
+              status={limits.status}
+              remainingDownloads={limits.remainingDownloads}
+              remainingDays={limits.remainingDays}
+            />
           </div>
 
           {/* Preview */}
@@ -222,6 +299,7 @@ export function DownloadPage() {
             <a
               href={toDirectDownloadUrl(downloadUrl)}
               download={config.filename}
+              onClick={handleDownloadClick}
               className="btn btn-primary"
             >
               <Download className="w-4 h-4" />

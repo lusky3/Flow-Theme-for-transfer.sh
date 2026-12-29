@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 /**
  * - checking: the HEAD request is in flight
  * - unlimited: the server sent `n/a` (no Max-Downloads on this file)
  * - limited: the server sent a number of remaining downloads
  * - unknown: HEAD failed or the header is missing; treated like limited
+ * - gone: the server answered 404 or 410: the file was deleted, expired or used its last download
  */
-export type DownloadLimitStatus = 'checking' | 'unlimited' | 'limited' | 'unknown';
+export type DownloadLimitStatus = 'checking' | 'unlimited' | 'limited' | 'unknown' | 'gone';
 
 export interface DownloadLimits {
   status: DownloadLimitStatus;
@@ -14,11 +15,15 @@ export interface DownloadLimits {
   remainingDownloads: string | null;
   /** Raw X-Remaining-Days value: a number as text, or null when unavailable or `n/a`. */
   remainingDays: string | null;
+  /** Check again (after a download or a preview). The last known values stay until the answer arrives. */
+  refresh: () => void;
 }
+
+type Limits = Omit<DownloadLimits, 'refresh'>;
 
 const NOT_APPLICABLE = 'n/a';
 
-interface Settled extends DownloadLimits {
+interface Settled extends Limits {
   url: string;
 }
 
@@ -28,7 +33,7 @@ function numeric(value: string | null): string | null {
   return /^\d+$/.test(v) ? v : null;
 }
 
-function classify(res: Response): DownloadLimits {
+function classify(res: Response): Limits {
   const downloads = res.headers.get('X-Remaining-Downloads')?.trim().toLowerCase() ?? null;
   const remainingDays = numeric(res.headers.get('X-Remaining-Days'));
   if (downloads === NOT_APPLICABLE) {
@@ -48,20 +53,26 @@ function classify(res: Response): DownloadLimits {
  */
 export function useDownloadLimits(url: string): DownloadLimits {
   const [settled, setSettled] = useState<Settled | null>(null);
+  const [round, setRound] = useState(0);
+  const refresh = useCallback(() => {
+    setRound((r) => r + 1);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    const finish = (limits: DownloadLimits) => {
+    const finish = (limits: Limits) => {
       if (!controller.signal.aborted) setSettled({ url, ...limits });
     };
-    const unknown: DownloadLimits = {
+    const unknown: Limits = {
       status: 'unknown',
       remainingDownloads: null,
       remainingDays: null,
     };
+    const gone: Limits = { ...unknown, status: 'gone' };
     fetch(url, { method: 'HEAD', signal: controller.signal })
       .then((res) => {
-        finish(res.ok ? classify(res) : unknown);
+        if (res.status === 404 || res.status === 410) finish(gone);
+        else finish(res.ok ? classify(res) : unknown);
       })
       .catch(() => {
         finish(unknown);
@@ -69,10 +80,10 @@ export function useDownloadLimits(url: string): DownloadLimits {
     return () => {
       controller.abort();
     };
-  }, [url]);
+  }, [url, round]);
 
   if (settled?.url !== url) {
-    return { status: 'checking', remainingDownloads: null, remainingDays: null };
+    return { status: 'checking', remainingDownloads: null, remainingDays: null, refresh };
   }
-  return settled;
+  return { ...settled, refresh };
 }

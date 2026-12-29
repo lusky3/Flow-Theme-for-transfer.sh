@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { renderHook, waitFor, act } from '@testing-library/react';
 import { useDownloadLimits } from './useDownloadLimits';
 
-function headResponse(headers: Record<string, string>, ok = true): Response {
-  return { ok, headers: new Headers(headers) } as Response;
+function headResponse(
+  headers: Record<string, string>,
+  ok = true,
+  status = ok ? 200 : 500
+): Response {
+  return { ok, status, headers: new Headers(headers) } as Response;
 }
 
 afterEach(() => {
@@ -77,5 +81,39 @@ describe('useDownloadLimits', () => {
     rerender({ u: '/b/y' });
     expect(result.current.status).toBe('checking');
     await waitFor(() => expect(result.current.status).toBe('unlimited'));
+  });
+
+  it('reports gone on 404 and 410', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(headResponse({}, false, 404));
+    const { result } = renderHook(() => useDownloadLimits('/id/file.md'));
+    await waitFor(() => expect(result.current.status).toBe('gone'));
+  });
+
+  it('refresh checks again and keeps the last values while waiting', async () => {
+    let finish: ((r: Response) => void) | undefined;
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        headResponse({ 'X-Remaining-Downloads': '2', 'X-Remaining-Days': '5' })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            finish = resolve;
+          })
+      );
+    const { result } = renderHook(() => useDownloadLimits('/id/file.md'));
+    await waitFor(() => expect(result.current.remainingDownloads).toBe('2'));
+    act(() => {
+      result.current.refresh();
+    });
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    expect(result.current.status).toBe('limited');
+    expect(result.current.remainingDownloads).toBe('2');
+    await act(() => {
+      finish?.(headResponse({ 'X-Remaining-Downloads': '1', 'X-Remaining-Days': '5' }));
+      return Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.remainingDownloads).toBe('1'));
   });
 });
