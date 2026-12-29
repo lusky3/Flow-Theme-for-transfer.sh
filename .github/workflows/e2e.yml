@@ -47,7 +47,9 @@ jobs:
           chmod +x "$RUNNER_TEMP/transfersh/transfersh"
 
       - name: Install ${{ matrix.browser }}
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: npx playwright install --with-deps "$BROWSER"
 
       - name: Run E2E tests in ${{ matrix.browser }}
         env:
