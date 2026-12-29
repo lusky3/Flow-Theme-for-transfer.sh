@@ -167,6 +167,10 @@ export function DownloadPage() {
   );
   const [fromHint] = useState(() => hasEncryptedHint(globalThis.location.hash));
   const [decrypted, setDecrypted] = useState<Decrypted | null>(null);
+  const [passwordFailed, setPasswordFailed] = useState(false);
+  // Set once a preview that fetches the file is on screen, so it can stay there if the
+  // file then uses its last download.
+  const [contentLoaded, setContentLoaded] = useState(false);
   const markEncrypted = () => {
     setEncrypted('yes');
   };
@@ -252,9 +256,17 @@ export function DownloadPage() {
     );
   };
 
+  const gone = limits.status === 'gone';
+
   const renderPreview = () => {
     const kind = resolvePreviewKind(config);
     const size = Number.parseInt(config.contentLength, 10);
+
+    // A file with a password is not fetched until it is decrypted. The size of the
+    // encrypted file says nothing about the decrypted one, which is checked in DecryptedView.
+    if (encrypted === 'yes') {
+      return decrypted ? <DecryptedView decrypted={decrypted} filename={config.filename} /> : null;
+    }
 
     if (isTextKind(kind) && size > MAX_TEXT_PREVIEW_BYTES) {
       let sizeLabel = formatBytes(size);
@@ -272,18 +284,18 @@ export function DownloadPage() {
       );
     }
 
-    if (limits.status === 'gone') return null;
-    // A file with a password is not fetched until it is decrypted.
-    if (encrypted === 'yes') {
-      return decrypted ? <DecryptedView decrypted={decrypted} filename={config.filename} /> : null;
-    }
+    // A file that was gone on arrival shows the notice only. Content already loaded stays,
+    // the same element in the same place, so it is neither fetched again nor remounted.
+    if (gone && !contentLoaded) return null;
 
     const sniff = shouldSniffText(config) && size <= MAX_TEXT_PREVIEW_BYTES;
     // Every preview below makes at least one GET, which counts as a download.
     const fetchesFile = kind !== 'generic' || sniff;
-    if (fetchesFile && limits.status === 'checking') return <PreviewLoading />;
-    if (fetchesFile && limits.status !== 'unlimited' && !previewApproved) {
-      return renderLimitedNotice(kind);
+    if (!gone) {
+      if (fetchesFile && limits.status === 'checking') return <PreviewLoading />;
+      if (fetchesFile && limits.status !== 'unlimited' && !previewApproved) {
+        return renderLimitedNotice(kind);
+      }
     }
 
     switch (kind) {
@@ -311,6 +323,20 @@ export function DownloadPage() {
         return <GenericPreview filename={config.filename} contentType={config.contentType} />;
     }
   };
+
+  // True while a preview that fetches the file is mounted (see renderPreview).
+  const previewKind = resolvePreviewKind(config);
+  const previewSize = Number.parseInt(config.contentLength, 10);
+  const textTooLarge = isTextKind(previewKind) && previewSize > MAX_TEXT_PREVIEW_BYTES;
+  const sniffs = shouldSniffText(config) && previewSize <= MAX_TEXT_PREVIEW_BYTES;
+  const fetchesNow =
+    encrypted !== 'yes' &&
+    !textTooLarge &&
+    (previewKind !== 'generic' || sniffs) &&
+    (limits.status === 'unlimited' || previewApproved) &&
+    !gone;
+  // Remembered by adjusting state during render, so the next render can keep the content.
+  if (fetchesNow && !contentLoaded) setContentLoaded(true);
 
   const renderDeleteModalContent = () => {
     if (deleteStatus === 'success') {
@@ -381,7 +407,7 @@ export function DownloadPage() {
           {/* Preview */}
           <div className="mb-6">{renderPreview()}</div>
 
-          {encrypted === 'yes' && limits.status !== 'gone' && !decrypted && (
+          {encrypted === 'yes' && (!gone || passwordFailed) && !decrypted && (
             <div className="mb-6">
               <DecryptPanel
                 url={downloadUrl}
@@ -391,7 +417,9 @@ export function DownloadPage() {
                 limited={limits.status !== 'unlimited'}
                 fromHint={fromHint}
                 onDecrypted={setDecrypted}
-                onAttempt={() => {
+                gone={gone}
+                onAttempt={(failed) => {
+                  if (failed) setPasswordFailed(true);
                   setTimeout(refresh, REFRESH_DELAY_MS);
                 }}
                 onNotEncrypted={() => {

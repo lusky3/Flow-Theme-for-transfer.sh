@@ -21,7 +21,9 @@ interface DecryptPanelProps {
   readonly fromHint: boolean;
   readonly onDecrypted: Dispatch<Decrypted>;
   /** Called after a request that the server may have counted as a download. */
-  readonly onAttempt: () => void;
+  readonly onAttempt: (failed: boolean) => void;
+  /** The file used its last download: keep the last error on screen, but do not offer another try. */
+  readonly gone?: boolean;
   readonly onNotEncrypted: () => void;
 }
 
@@ -95,7 +97,8 @@ interface DecryptFormProps {
   readonly limited: boolean;
   readonly limitNoteId: string;
   readonly onDecrypted: Dispatch<Decrypted>;
-  readonly onAttempt: () => void;
+  readonly onAttempt: (failed: boolean) => void;
+  readonly gone?: boolean;
 }
 
 function DecryptForm(props: DecryptFormProps) {
@@ -119,7 +122,7 @@ function DecryptForm(props: DecryptFormProps) {
       setFailure(outcome.failure);
     }
     setBusy(false);
-    props.onAttempt();
+    props.onAttempt(!('decrypted' in outcome));
   };
 
   return (
@@ -148,7 +151,7 @@ function DecryptForm(props: DecryptFormProps) {
           {failure}
         </p>
       )}
-      <button type="submit" disabled={busy} className="btn btn-primary">
+      <button type="submit" disabled={busy || props.gone} className="btn btn-primary">
         <Unlock className="w-4 h-4" aria-hidden="true" />
         {busy ? 'Decrypting...' : 'Decrypt and download'}
       </button>
@@ -198,6 +201,7 @@ export function DecryptPanel(props: DecryptPanelProps) {
           limitNoteId={`${noteId}-limit`}
           onDecrypted={props.onDecrypted}
           onAttempt={props.onAttempt}
+          gone={props.gone}
         />
       )}
 
