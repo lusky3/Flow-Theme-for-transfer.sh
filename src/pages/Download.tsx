@@ -1,5 +1,5 @@
 import { Download, Copy, Check, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { ImagePreview } from '../components/previews/ImagePreview';
@@ -45,6 +45,24 @@ interface LimitsNoticeProps {
   readonly remainingDays: string | null;
 }
 
+function DownloadsLeft({ value }: { readonly value: string }) {
+  const none = value === '0';
+  return (
+    <li className={none ? 'font-medium text-red-600 dark:text-red-400' : undefined}>
+      {none ? 'No downloads left' : `${plural(value, 'download', 'downloads')} left`}
+    </li>
+  );
+}
+
+function DaysLeft({ value }: { readonly value: string }) {
+  return (
+    <li>
+      {value === '0' ? 'Expires within a day' : `Expires in ${plural(value, 'day', 'days')}`}
+      <span className="sr-only">, the server may remove it sooner</span>
+    </li>
+  );
+}
+
 /** What the server says is left. The server may also purge files early, so expiry is never a promise. */
 function LimitsNotice({ status, remainingDownloads, remainingDays }: LimitsNoticeProps) {
   let content: React.ReactNode = null;
@@ -55,24 +73,10 @@ function LimitsNotice({ status, remainingDownloads, remainingDays }: LimitsNotic
       </p>
     );
   } else if (remainingDownloads !== null || remainingDays !== null) {
-    const none = remainingDownloads === '0';
     content = (
       <ul className="list-none flex flex-wrap gap-x-4 gap-y-1">
-        {remainingDownloads !== null && (
-          <li className={none ? 'font-medium text-red-600 dark:text-red-400' : undefined}>
-            {none
-              ? 'No downloads left'
-              : `${plural(remainingDownloads, 'download', 'downloads')} left`}
-          </li>
-        )}
-        {remainingDays !== null && (
-          <li>
-            {remainingDays === '0'
-              ? 'Expires within a day'
-              : `Expires in ${plural(remainingDays, 'day', 'days')}`}
-            <span className="sr-only">, the server may remove it sooner</span>
-          </li>
-        )}
+        {remainingDownloads !== null && <DownloadsLeft value={remainingDownloads} />}
+        {remainingDays !== null && <DaysLeft value={remainingDays} />}
       </ul>
     );
   }
@@ -106,8 +110,16 @@ export function DownloadPage() {
     };
   }, [previewApproved, refresh]);
 
+  const clickTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(clickTimer.current);
+    },
+    []
+  );
   const handleDownloadClick = () => {
-    setTimeout(refresh, REFRESH_DELAY_MS);
+    clearTimeout(clickTimer.current);
+    clickTimer.current = setTimeout(refresh, REFRESH_DELAY_MS);
   };
   const [copied, setCopied] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);

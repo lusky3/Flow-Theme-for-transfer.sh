@@ -90,7 +90,7 @@ describe('useDownloadLimits', () => {
   });
 
   it('refresh checks again and keeps the last values while waiting', async () => {
-    let finish: ((r: Response) => void) | undefined;
+    let finish: ((response: Response) => void) | undefined;
     const spy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(

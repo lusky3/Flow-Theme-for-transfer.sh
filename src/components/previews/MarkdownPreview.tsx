@@ -12,6 +12,7 @@ function parseMarkdown(md: string): string {
   // Code is lifted out first so later rules (inline code, emphasis, links)
   // cannot touch what is inside it, and restored at the end.
   const stash: string[] = [];
+  const quote = (v: string) => v.replaceAll('"', '&quot;');
   const keep = (html: string) => `\uE000${stash.push(html) - 1}\uE000`;
   const html = md
     .replaceAll('\uE000', '')
@@ -43,13 +44,13 @@ function parseMarkdown(md: string): string {
       // A stashed code span is not an address: leave the text as it is.
       src.includes('\uE000')
         ? m
-        : `<img src="${src}" alt="${alt}" class="max-w-full rounded-lg my-4" />`
+        : `<img src="${quote(src)}" alt="${quote(alt)}" class="max-w-full rounded-lg my-4" />`
     )
     // Links
     .replaceAll(/\[([^\]]{1,500})\]\(([^)\s]{1,2000})\)/g, (m, label: string, href: string) =>
       href.includes('\uE000')
         ? m
-        : `<a href="${href}" class="text-primary-600 dark:text-primary-400 hover:underline" target="_blank" rel="noopener">${label}</a>`
+        : `<a href="${quote(href)}" class="text-primary-600 dark:text-primary-400 hover:underline" target="_blank" rel="noopener">${label}</a>`
     )
     // Blockquotes
     .replaceAll(

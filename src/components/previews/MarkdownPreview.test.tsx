@@ -133,6 +133,18 @@ describe('MarkdownPreview', () => {
     expect(article.querySelectorAll('code')).toHaveLength(2);
   });
 
+  it('cannot add an attribute through a quote in a link or image target', async () => {
+    const article = await renderMarkdownHtml(
+      '[a](x"onmouseover="alert(1)) ![i](y"onerror="alert(2))'
+    );
+    const a = article.querySelector('a');
+    expect(a?.getAttribute('href')).toBe('x"onmouseover="alert(1');
+    expect(a?.hasAttribute('onmouseover')).toBe(false);
+    const img = article.querySelector('img');
+    expect(img?.getAttribute('src')).toBe('y"onerror="alert(2');
+    expect(img?.hasAttribute('onerror')).toBe(false);
+  });
+
   it('renders task list items as real checkboxes', async () => {
     const article = await renderMarkdownHtml('- [ ] todo\n- [x] done');
     const boxes = article.querySelectorAll<HTMLInputElement>('input[type=checkbox]');

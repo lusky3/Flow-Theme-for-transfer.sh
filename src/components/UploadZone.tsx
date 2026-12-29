@@ -227,11 +227,11 @@ function FileList({ files, onRemove, downloadAllBase }: FileListProps) {
 
 interface UploadOptionsProps {
   readonly open: boolean;
-  readonly onToggle: (open: boolean) => void;
+  readonly onToggle: (_open: boolean) => void;
   readonly days: string;
   readonly downloads: string;
-  readonly onDays: (v: string) => void;
-  readonly onDownloads: (v: string) => void;
+  readonly onDays: (_v: string) => void;
+  readonly onDownloads: (_v: string) => void;
   readonly errors: { days?: string; downloads?: string };
   readonly rejected: boolean;
 }
@@ -243,7 +243,7 @@ interface NumberFieldProps {
   readonly id: string;
   readonly label: string;
   readonly value: string;
-  readonly onChange: (v: string) => void;
+  readonly onChange: (_v: string) => void;
   readonly error?: string;
   readonly max: number;
 }
@@ -260,7 +260,9 @@ function NumberField({ id, label, value, onChange, error, max }: NumberFieldProp
         inputMode="numeric"
         autoComplete="off"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          onChange(e.target.value);
+        }}
         placeholder="No limit"
         maxLength={String(max).length + 2}
         aria-invalid={error ? true : undefined}
@@ -281,7 +283,9 @@ function UploadOptions(props: UploadOptionsProps) {
   return (
     <details
       open={open}
-      onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}
+      onToggle={(e) => {
+        onToggle((e.currentTarget as HTMLDetailsElement).open);
+      }}
       className="rounded-lg border border-gray-200 dark:border-gray-800 px-4 py-2"
     >
       <summary className="cursor-pointer text-sm font-medium py-1">Options</summary>
@@ -353,9 +357,9 @@ export function UploadZone() {
       setFiles((prev) => [...prev, uploadedFile]);
 
       try {
-        const result = await createFileUploader(file, limits, (progress) =>
-          updateFile(id, { progress })
-        );
+        const result = await createFileUploader(file, limits, (progress) => {
+          updateFile(id, { progress });
+        });
         updateFile(id, {
           status: 'complete',
           url: result.url,
