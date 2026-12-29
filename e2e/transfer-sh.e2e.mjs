@@ -2,7 +2,7 @@
 // binary and driven by Chromium, Firefox or WebKit (E2E_BROWSER). Run with: npm run test:e2e
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BROWSER_NAME, PORT, lanAddress, launchBrowser, putFile, startServer } from './helpers.mjs';
+import { PORT, lanAddress, launchBrowser, putFile, startServer } from './helpers.mjs';
 
 const LAN = lanAddress();
 const BASE = `http://${LAN}:${PORT}`;
@@ -310,15 +310,7 @@ describe('files with Max-Downloads (a preview must not use up a download)', () =
       // Playwright's WebKit reports the download as soon as the click starts it, before
       // the server has answered, so wait for the file to arrive before looking at the count.
       await download.path();
-      // WebKit's automation derives the suggested name from the response (here the sniffed
-      // type adds ".html") instead of the link's download attribute; the other engines use
-      // the attribute. The bytes are what matters, so compare the name only elsewhere.
-      if (BROWSER_NAME !== 'webkit') assert.equal(download.suggestedFilename(), name);
-      // The server counts the download when it has sent the file; WebKit can hand the file
-      // over a moment earlier than that, so poll the count (HEAD does not spend a download).
-      for (let i = 0; i < 50 && (await remaining(url)) !== '0'; i++) {
-        await new Promise((r) => setTimeout(r, 100));
-      }
+      assert.equal(download.suggestedFilename(), name);
       assert.equal((await fetch(url)).status, 404, 'the one allowed download is now spent');
     });
   }

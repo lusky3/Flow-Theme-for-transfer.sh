@@ -21,6 +21,7 @@ import {
   shouldSniffText,
   isTextKind,
   MAX_TEXT_PREVIEW_BYTES,
+  toDirectDownloadUrl,
 } from '../lib/preview';
 
 function formatBytes(bytes: number): string {
@@ -218,7 +219,11 @@ export function DownloadPage() {
 
           {/* Actions */}
           <div className="flex flex-wrap gap-3">
-            <a href={downloadUrl} download={config.filename} className="btn btn-primary">
+            <a
+              href={toDirectDownloadUrl(downloadUrl)}
+              download={config.filename}
+              className="btn btn-primary"
+            >
               <Download className="w-4 h-4" />
               Download
             </a>

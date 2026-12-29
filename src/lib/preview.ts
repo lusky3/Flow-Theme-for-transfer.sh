@@ -182,3 +182,16 @@ export function resolveDownloadUrl(
   }
   return config.downloadUrl;
 }
+
+/**
+ * The address that always answers with the file itself. transfer.sh sends the
+ * preview page to any request that asks for text/html, and WebKit asks for
+ * text/html when it saves a link with a download attribute, so the plain file
+ * address would save the preview page instead of the file there.
+ * `<base>/<token>/<name>` becomes `<base>/download/<token>/<name>`.
+ */
+export function toDirectDownloadUrl(fileUrl: string): string {
+  const match = /^(.*)\/([^/?#]+\/[^/?#]+)([?#].*)?$/.exec(fileUrl);
+  if (!match) return fileUrl;
+  return `${match[1]}/download/${match[2]}${match[3] ?? ''}`;
+}
