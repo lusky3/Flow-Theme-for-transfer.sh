@@ -46,7 +46,7 @@ describe('SniffedPreview', () => {
   });
 
   it('ignores a response that arrives after unmount', async () => {
-    let finish: (r: Response) => void = () => {};
+    let finish: ((response: Response) => void) | undefined;
     vi.spyOn(global, 'fetch').mockReturnValue(
       new Promise<Response>((resolve) => {
         finish = resolve;
@@ -54,11 +54,12 @@ describe('SniffedPreview', () => {
     );
     const { unmount } = render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
     unmount();
-    await act(async () => {
-      finish({
+    await act(() => {
+      finish?.({
         ok: true,
         arrayBuffer: () => Promise.resolve(new TextEncoder().encode('late').buffer),
       } as Response);
+      return Promise.resolve();
     });
     expect(screen.queryByText('late')).toBeNull();
   });

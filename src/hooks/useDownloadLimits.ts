@@ -54,16 +54,17 @@ export function useDownloadLimits(url: string): DownloadLimits {
     const finish = (limits: DownloadLimits) => {
       if (!controller.signal.aborted) setSettled({ url, ...limits });
     };
+    const unknown: DownloadLimits = {
+      status: 'unknown',
+      remainingDownloads: null,
+      remainingDays: null,
+    };
     fetch(url, { method: 'HEAD', signal: controller.signal })
-      .then((res) =>
-        finish(
-          res.ok
-            ? classify(res)
-            : { status: 'unknown', remainingDownloads: null, remainingDays: null }
-        )
-      )
+      .then((res) => {
+        finish(res.ok ? classify(res) : unknown);
+      })
       .catch(() => {
-        finish({ status: 'unknown', remainingDownloads: null, remainingDays: null });
+        finish(unknown);
       });
     return () => {
       controller.abort();

@@ -115,8 +115,8 @@ describe('MarkdownPreview', () => {
     const article = await renderMarkdownHtml(
       '```js\nconst s = `hi ${name}`;\n# not a heading\n*not em*\n```\n\nand `inline` too'
     );
-    const codeHtml = article.querySelector('pre code') as HTMLElement;
-    expect(codeHtml.textContent).toBe('const s = `hi ${name}`;\n# not a heading\n*not em*\n');
+    const codeText = article.querySelector('pre code')?.textContent;
+    expect(codeText).toBe('const s = `hi ${name}`;\n# not a heading\n*not em*\n');
     expect(article.querySelector('h1')).toBeNull();
     expect(article.querySelector('em')).toBeNull();
     expect(article.textContent).toContain('and inline too');

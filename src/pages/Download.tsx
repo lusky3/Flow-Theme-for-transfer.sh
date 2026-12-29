@@ -87,7 +87,9 @@ export function DownloadPage() {
         {!player && (
           <button
             type="button"
-            onClick={() => setPreviewApproved(true)}
+            onClick={() => {
+              setPreviewApproved(true);
+            }}
             className="btn btn-secondary"
           >
             Preview anyway (uses one download)
