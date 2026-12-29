@@ -170,7 +170,7 @@ export function DownloadPage() {
   const [passwordFailed, setPasswordFailed] = useState(false);
   // Set once a preview that fetches the file is on screen, so it can stay there if the
   // file then uses its last download.
-  const contentLoaded = useRef(false);
+  const [contentLoaded, setContentLoaded] = useState(false);
   const markEncrypted = () => {
     setEncrypted('yes');
   };
@@ -286,7 +286,7 @@ export function DownloadPage() {
 
     // A file that was gone on arrival shows the notice only. Content already loaded stays,
     // the same element in the same place, so it is neither fetched again nor remounted.
-    if (gone && !contentLoaded.current) return null;
+    if (gone && !contentLoaded) return null;
 
     const sniff = shouldSniffText(config) && size <= MAX_TEXT_PREVIEW_BYTES;
     // Every preview below makes at least one GET, which counts as a download.
@@ -335,9 +335,8 @@ export function DownloadPage() {
     (previewKind !== 'generic' || sniffs) &&
     (limits.status === 'unlimited' || previewApproved) &&
     !gone;
-  useEffect(() => {
-    if (fetchesNow) contentLoaded.current = true;
-  }, [fetchesNow]);
+  // Remembered by adjusting state during render, so the next render can keep the content.
+  if (fetchesNow && !contentLoaded) setContentLoaded(true);
 
   const renderDeleteModalContent = () => {
     if (deleteStatus === 'success') {
