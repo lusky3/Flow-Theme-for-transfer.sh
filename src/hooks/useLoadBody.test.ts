@@ -72,24 +72,25 @@ describe('useLoadBody', () => {
 
   it('aborts on unmount and ignores a late answer', async () => {
     let signal: AbortSignal | null | undefined;
-    let resolve: (r: Response) => void = () => undefined;
+    const late: { resolve?: (response: Response) => void } = {};
+    const promise = new Promise<Response>((done) => {
+      late.resolve = done;
+    });
     vi.spyOn(globalThis, 'fetch').mockImplementation((...args) => {
       signal = args[1]?.signal;
-      return new Promise<Response>((r) => {
-        resolve = r;
-      });
+      return promise;
     });
     const onGone = vi.fn();
     const { unmount } = renderHook(() => useLoadBody('/id/f', 'text', onGone));
     await waitFor(() => expect(signal).toBeDefined());
     unmount();
     expect(signal?.aborted).toBe(true);
-    resolve(new Response('', { status: 404 }));
+    late.resolve?.(new Response('', { status: 404 }));
     await new Promise((r) => setTimeout(r, 0));
     expect(onGone).not.toHaveBeenCalled();
   });
 
-  it('aborts and shows loading when url changes', async () => {
+  it('aborts and shows loading when url changes', () => {
     const signals: (AbortSignal | null | undefined)[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation((...args) => {
       signals.push(args[1]?.signal);
