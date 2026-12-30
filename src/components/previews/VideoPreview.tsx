@@ -18,7 +18,7 @@ export function VideoPreview({ url, contentType, filename = '' }: VideoPreviewPr
       <GenericPreview
         filename={filename}
         contentType={contentType}
-        reason="this browser cannot play this video format."
+        reason="the browser could not load or play this video."
       />
     );
   }
@@ -31,7 +31,9 @@ export function VideoPreview({ url, contentType, filename = '' }: VideoPreviewPr
         ref={video}
         className="w-full max-h-[70vh]"
         preload="metadata"
-        onError={() => setFailed(true)}
+        onError={() => {
+          setFailed(true);
+        }}
       >
         <track kind="captions" />
         Your browser does not support the video tag.

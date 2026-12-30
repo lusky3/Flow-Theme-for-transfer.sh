@@ -52,8 +52,10 @@ export const VIEWERS: Record<Exclude<PreviewKind, 'generic'>, ViewerSpec> = {
   },
 };
 
+const BY_KIND = new Map<string, ViewerSpec>(Object.entries(VIEWERS));
+
 export function viewerFor(kind: PreviewKind): ViewerSpec | null {
-  return kind === 'generic' ? null : VIEWERS[kind];
+  return BY_KIND.get(kind) ?? null;
 }
 
 /** True when a file of this size is over the viewer's cap. */

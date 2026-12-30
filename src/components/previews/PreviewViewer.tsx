@@ -1,12 +1,14 @@
-import { Component, lazy, Suspense, type ComponentType, type ReactNode } from 'react';
+import { Component, lazy, Suspense, type ReactNode } from 'react';
 import type { PreviewKind } from '../../lib/preview';
 import { GenericPreview } from './GenericPreview';
 import { PreviewLoading } from './PreviewContainer';
-import { VIEWERS, type ViewerProps } from './registry';
+import { VIEWERS, viewerFor, type ViewerProps } from './registry';
 
-const LAZY = Object.fromEntries(
-  Object.entries(VIEWERS).map(([kind, spec]) => [kind, lazy(spec.load)])
-) as Record<string, ComponentType<ViewerProps>>;
+const ImageViewer = lazy(VIEWERS.image.load);
+const VideoViewer = lazy(VIEWERS.video.load);
+const AudioViewer = lazy(VIEWERS.audio.load);
+const CodeViewer = lazy(VIEWERS.code.load);
+const MarkdownViewer = lazy(VIEWERS.markdown.load);
 
 interface BoundaryProps {
   readonly fallback: ReactNode;
@@ -30,17 +32,36 @@ interface PreviewViewerProps extends ViewerProps {
   readonly kind: PreviewKind;
 }
 
+/** The registered viewer for a kind. Each is declared above, once, so none is created while rendering. */
+function Viewer({ kind, ...props }: PreviewViewerProps) {
+  switch (kind) {
+    case 'image':
+      return <ImageViewer {...props} />;
+    case 'video':
+      return <VideoViewer {...props} />;
+    case 'audio':
+      return <AudioViewer {...props} />;
+    case 'code':
+      return <CodeViewer {...props} />;
+    case 'markdown':
+      return <MarkdownViewer {...props} />;
+    default:
+      return null;
+  }
+}
+
 /** Shows the viewer the registry names for this kind, loading its code first. */
-export function PreviewViewer({ kind, ...props }: PreviewViewerProps) {
-  const Viewer = kind === 'generic' ? undefined : LAZY[kind];
+export function PreviewViewer(props: PreviewViewerProps) {
+  const { kind } = props;
+  const known = viewerFor(kind) !== null;
   const card = (
     <GenericPreview
       filename={props.filename}
       contentType={props.contentType}
-      reason={Viewer ? 'the viewer failed to load or run.' : undefined}
+      reason={known ? 'the viewer failed to load or run.' : undefined}
     />
   );
-  if (!Viewer) return card;
+  if (!known) return card;
   return (
     <ViewerBoundary key={kind} fallback={card}>
       <Suspense fallback={<PreviewLoading variant={kind === 'code' ? 'dark' : 'default'} />}>

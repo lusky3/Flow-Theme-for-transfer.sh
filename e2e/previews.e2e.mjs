@@ -99,9 +99,11 @@ describe('previews on the real server', () => {
     const { page, errors, context, fileRequests } = await newPage();
     await page.goto(`${SITE}${filePath(url)}`);
     // Not a video the browser can play: the card says why instead of a broken player.
-    await page.getByText(/Preview not available: this browser cannot play this video/).waitFor({
-      timeout: 15000,
-    });
+    await page
+      .getByText(/Preview not available: the browser could not load or play this video/)
+      .waitFor({
+        timeout: 15000,
+      });
     assert.equal(await page.locator('video').count(), 0);
     assert.deepEqual(proxy.outside, []);
     assert.deepEqual(errors, []);
@@ -137,9 +139,11 @@ describe('previews on the real server', () => {
     const { url } = await upload('scan.tiff', tiff, 'image/tiff');
     const { page, errors, context, fileRequests } = await newPage();
     await page.goto(`${SITE}${filePath(url)}`);
-    await page.getByText(/Preview not available: this browser cannot show this image/).waitFor({
-      timeout: 15000,
-    });
+    await page
+      .getByText(/Preview not available: the browser could not load or show this image/)
+      .waitFor({
+        timeout: 15000,
+      });
     assert.equal(await page.locator('main img').count(), 0);
     assert.equal(only(fileRequests, 'GET', url).length, 1, 'the image was requested once');
     assert.deepEqual(proxy.outside, []);
@@ -153,7 +157,14 @@ describe('previews on the real server', () => {
     await page.goto(`${SITE}/`);
     await page.getByText('Options', { exact: true }).waitFor();
     const fresh = proxy.requests.slice(before);
-    assert.ok(!fresh.some((r) => /scripts\/(CodePreview|prism-)/.test(r)), fresh.join('\n'));
+    assert.ok(
+      !fresh.some((r) =>
+        /scripts\/(CodePreview|MarkdownPreview|ImagePreview|VideoPreview|AudioPreview|prism-)/.test(
+          r
+        )
+      ),
+      fresh.join('\n')
+    );
     await context.close();
   });
 });

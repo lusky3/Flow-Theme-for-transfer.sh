@@ -27,7 +27,7 @@ export function ImagePreview({ url, filename, contentType = '' }: ImagePreviewPr
       <GenericPreview
         filename={filename}
         contentType={contentType}
-        reason="this browser cannot show this image format."
+        reason="the browser could not load or show this image."
       />
     );
   }
@@ -52,7 +52,9 @@ export function ImagePreview({ url, filename, contentType = '' }: ImagePreviewPr
           <img
             ref={image}
             alt={filename}
-            onError={() => setFailed(true)}
+            onError={() => {
+              setFailed(true);
+            }}
             className="max-w-full transition-transform duration-200"
             style={{
               transform: `scale(${scale}) rotate(${rotation}deg)`,

@@ -86,7 +86,7 @@ describe('ImagePreview', () => {
     const { container } = render(<ImagePreview url="/a.tiff" filename="a.tiff" />);
     fireEvent.error(container.querySelector('img') as Element);
     expect(
-      screen.getByText(/Preview not available: this browser cannot .* image format/)
+      screen.getByText(/Preview not available: the browser could not load or show this image/)
     ).toBeInTheDocument();
     expect(container.querySelector('img')).toBeNull();
   });

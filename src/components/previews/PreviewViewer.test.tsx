@@ -1,24 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
-vi.mock('./registry', () => ({
-  VIEWERS: {
-    image: { load: () => Promise.reject(new Error('chunk 404')), maxBytes: null },
+vi.mock('./registry', () => {
+  const never = { load: () => new Promise(() => undefined), maxBytes: null, multiRequest: false };
+  const VIEWERS = {
+    image: { ...never, load: () => Promise.reject(new Error('chunk 404')) },
     audio: {
+      ...never,
       load: () =>
         Promise.resolve({
           default: () => {
             throw new Error('viewer crashed');
           },
         }),
-      maxBytes: null,
     },
-    video: {
-      load: () => Promise.resolve({ default: () => <p>video viewer</p> }),
-      maxBytes: null,
-    },
-  },
-}));
+    video: { ...never, load: () => Promise.resolve({ default: () => <p>video viewer</p> }) },
+    code: never,
+    markdown: never,
+  };
+  return {
+    VIEWERS,
+    viewerFor: (kind: string) => (kind === 'generic' ? null : VIEWERS[kind as 'image']),
+  };
+});
 
 const { PreviewViewer } = await import('./PreviewViewer');
 

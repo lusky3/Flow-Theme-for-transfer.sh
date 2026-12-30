@@ -41,7 +41,7 @@ describe('VideoPreview', () => {
     const { container } = render(<VideoPreview url="/a.avi" contentType="video/x-msvideo" />);
     fireEvent.error(container.querySelector('video') as Element);
     expect(
-      screen.getByText(/Preview not available: this browser cannot .* video format/)
+      screen.getByText(/Preview not available: the browser could not load or play this video/)
     ).toBeInTheDocument();
     expect(container.querySelector('video')).toBeNull();
   });

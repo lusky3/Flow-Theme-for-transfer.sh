@@ -122,6 +122,16 @@ function transportStreamKind(contentLength: string | undefined): PreviewKind {
   return size > MAX_TEXT_PREVIEW_BYTES ? 'video' : 'code';
 }
 
+/** Images, video and audio: by type when it is specific, by name when it is not. */
+function mediaKind(type: string, ext: string): PreviewKind | null {
+  return isUntrusted(type) ? nameMediaKind(ext) : typeMediaKind(type);
+}
+
+function textKind(type: string, ext: string): PreviewKind {
+  if (isMarkdown(type, ext)) return 'markdown';
+  return isCode(type, ext) ? 'code' : 'generic';
+}
+
 export function resolvePreviewKind(config: PreviewInput): PreviewKind {
   // Explicit override, used by the demo pages for the GitHub Pages site.
   if (config.previewType && config.previewType !== 'sandbox') return config.previewType;
@@ -132,12 +142,7 @@ export function resolvePreviewKind(config: PreviewInput): PreviewKind {
   if (type === 'video/mp2t' && TS_EXTENSIONS.has(ext)) {
     return transportStreamKind(config.contentLength);
   }
-
-  // A specific type wins. An empty, generic or misleading one hands over to the file name.
-  const media = isUntrusted(type) ? nameMediaKind(ext) : typeMediaKind(type);
-  if (media) return media;
-  if (isMarkdown(type, ext)) return 'markdown';
-  return isCode(type, ext) ? 'code' : 'generic';
+  return mediaKind(type, ext) ?? textKind(type, ext);
 }
 
 /**

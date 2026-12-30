@@ -35,7 +35,7 @@ describe('AudioPreview', () => {
     const { container } = render(<AudioPreview url="/a.wma" filename="a.wma" />);
     fireEvent.error(container.querySelector('audio') as Element);
     expect(
-      screen.getByText(/Preview not available: this browser cannot .* audio format/)
+      screen.getByText(/Preview not available: the browser could not load or play this audio/)
     ).toBeInTheDocument();
     expect(container.querySelector('audio')).toBeNull();
   });

@@ -175,7 +175,7 @@ describe('previews (each server template, client-side choice)', () => {
     // Not a playable file, so the player gives way to the card; either way the page chose video.
     const page = await previewPage('clip.mp4', Buffer.alloc(64), 'video/mp4');
     await page
-      .locator('main video, main :text("cannot play this video")')
+      .locator('main video, main :text("could not load or play this video")')
       .first()
       .waitFor({ state: 'attached' });
   });

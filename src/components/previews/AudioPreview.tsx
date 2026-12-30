@@ -19,7 +19,7 @@ export function AudioPreview({ url, filename, contentType = '' }: AudioPreviewPr
       <GenericPreview
         filename={filename}
         contentType={contentType}
-        reason="this browser cannot play this audio format."
+        reason="the browser could not load or play this audio file."
       />
     );
   }
@@ -32,7 +32,14 @@ export function AudioPreview({ url, filename, contentType = '' }: AudioPreviewPr
 
         <p className="font-medium text-center break-all">{filename}</p>
 
-        <audio controls ref={audio} className="w-full max-w-md" onError={() => setFailed(true)}>
+        <audio
+          controls
+          ref={audio}
+          className="w-full max-w-md"
+          onError={() => {
+            setFailed(true);
+          }}
+        >
           <track kind="captions" />
           Your browser does not support the audio element.
         </audio>

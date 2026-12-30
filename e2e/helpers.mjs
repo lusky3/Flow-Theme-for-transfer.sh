@@ -25,7 +25,12 @@ export function lanAddress() {
 export function canHideMimeTypes() {
   const probe = spawnSync(
     'unshare',
-    ['-rm', 'sh', '-c', `d=$(mktemp -d) && mount --bind "$d" /usr/share/mime && true`],
+    [
+      '-rm',
+      'sh',
+      '-c',
+      'd=$(mktemp -d) && trap "rm -rf $d" EXIT && : > "$d/types" && mount --bind "$d" /usr/share/mime && mount --bind "$d/types" /etc/mime.types',
+    ],
     { stdio: 'ignore' }
   );
   return probe.status === 0;
