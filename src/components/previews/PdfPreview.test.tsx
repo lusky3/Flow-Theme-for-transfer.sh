@@ -60,11 +60,13 @@ beforeEach(() => {
   engine.destroy.mockClear();
   engine.disposed.mockClear();
   engine.renderPage.mockReset();
-  engine.renderPage.mockImplementation(({ pageNumber }: { pageNumber: number }) => {
-    const element = document.createElement('div');
-    element.textContent = `drawn page ${pageNumber}`;
-    return Promise.resolve({ element, scale: 1.25, dispose: engine.disposed });
-  });
+  engine.renderPage.mockImplementation(
+    ({ pageNumber, zoom }: { pageNumber: number; zoom: number | null }) => {
+      const element = document.createElement('div');
+      element.textContent = `drawn page ${pageNumber}`;
+      return Promise.resolve({ element, scale: zoom ?? 1.25, dispose: engine.disposed });
+    }
+  );
 });
 
 describe('PdfPreview', () => {
@@ -246,5 +248,160 @@ describe('PdfPreview', () => {
       gate.release({ numPages: 1, loadingTask: { destroy: engine.destroy } });
     });
     expect(engine.renderPage).not.toHaveBeenCalled();
+  });
+
+  it('says the PDF took too long to open', async () => {
+    serve();
+    const { TimeoutError } = await import('../../lib/pdfRender');
+    openWith(new TimeoutError('slow'));
+    render(<PdfPreview {...props} />);
+    expect(
+      await screen.findByText('Preview not available: the PDF took too long to open.')
+    ).toBeInTheDocument();
+  });
+
+  it('zooms out, and the keys zoom, fit and turn pages', async () => {
+    serve();
+    openWith({ numPages: 3 });
+    render(<PdfPreview {...props} />);
+    await screen.findByText('drawn page 1');
+    const region = screen.getByRole('region');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    await waitFor(() => {
+      expect(engine.renderPage).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 1 }));
+    });
+    for (const [key, zoom] of [
+      ['+', 1.25],
+      ['=', 1.5],
+      ['-', 1.25],
+    ] as const) {
+      fireEvent.keyDown(region, { key });
+      await waitFor(() => {
+        expect(engine.renderPage).toHaveBeenLastCalledWith(expect.objectContaining({ zoom }));
+      });
+    }
+    fireEvent.keyDown(region, { key: '0' });
+    await waitFor(() => {
+      expect(engine.renderPage).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: null }));
+    });
+
+    fireEvent.keyDown(region, { key: 'ArrowRight' });
+    expect(await screen.findByText('drawn page 2')).toBeInTheDocument();
+    fireEvent.keyDown(region, { key: 'ArrowLeft' });
+    expect(await screen.findByText('drawn page 1')).toBeInTheDocument();
+    fireEvent.keyDown(region, { key: 'PageDown' });
+    expect(await screen.findByText('drawn page 2')).toBeInTheDocument();
+  });
+
+  it('ignores other keys, shortcuts with a modifier, and keys typed in the page box', async () => {
+    serve();
+    openWith({ numPages: 3 });
+    render(<PdfPreview {...props} />);
+    await screen.findByText('drawn page 1');
+    const calls = engine.renderPage.mock.calls.length;
+    const region = screen.getByRole('region');
+    fireEvent.keyDown(region, { key: 'x' });
+    fireEvent.keyDown(region, { key: 'PageDown', ctrlKey: true });
+    fireEvent.keyDown(screen.getByLabelText('Page number'), { key: 'PageDown' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(engine.renderPage).toHaveBeenCalledTimes(calls);
+  });
+
+  it('leaves the arrow keys to scrolling while the page is wider than the view', async () => {
+    serve();
+    openWith({ numPages: 3 });
+    render(<PdfPreview {...props} />);
+    await screen.findByText('drawn page 1');
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(2000);
+    fireEvent.keyDown(screen.getByRole('region'), { key: 'ArrowRight' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Page number')).toHaveValue('1');
+  });
+
+  it('follows the width of its container', async () => {
+    serve();
+    openWith({ numPages: 1 });
+    const observers: (() => void)[] = [];
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect = disconnect;
+      }
+    );
+    const { unmount } = render(<PdfPreview {...props} />);
+    await screen.findByText('drawn page 1');
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(432);
+    act(() => {
+      for (const callback of observers) callback();
+    });
+    await waitFor(() => {
+      expect(engine.renderPage).toHaveBeenLastCalledWith(expect.objectContaining({ width: 400 }));
+    });
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('frees a page that finishes drawing after it was dropped', async () => {
+    serve();
+    openWith({ numPages: 2 });
+    const gate: { release: (v: unknown) => void } = { release: () => undefined };
+    engine.renderPage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          gate.release = resolve;
+        })
+    );
+    const { unmount } = render(<PdfPreview {...props} />);
+    await waitFor(() => {
+      expect(engine.renderPage).toHaveBeenCalledTimes(1);
+    });
+    unmount();
+    await act(async () => {
+      gate.release({ element: document.createElement('div'), scale: 1, dispose: engine.disposed });
+    });
+    expect(engine.disposed).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows nothing for a page that was dropped before it was drawn', async () => {
+    serve();
+    openWith({ numPages: 1 });
+    engine.renderPage.mockResolvedValue(null);
+    render(<PdfPreview {...props} />);
+    await waitFor(() => {
+      expect(engine.renderPage).toHaveBeenCalled();
+    });
+    expect(screen.getByTestId('pdf-page-host')).toBeEmptyDOMElement();
+  });
+
+  it('does not show a failure from a page that was dropped', async () => {
+    serve();
+    openWith({ numPages: 1 });
+    const gate: { fail: (e: unknown) => void } = { fail: () => undefined };
+    engine.renderPage.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          gate.fail = reject;
+        })
+    );
+    const { unmount } = render(<PdfPreview {...props} />);
+    await waitFor(() => {
+      expect(engine.renderPage).toHaveBeenCalledTimes(1);
+    });
+    unmount();
+    await act(async () => {
+      gate.fail(new Error('cancelled'));
+    });
+    expect(screen.queryByText(/could not be drawn/)).toBeNull();
   });
 });
