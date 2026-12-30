@@ -2,13 +2,9 @@ import { Download, Copy, Check, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
-import { ImagePreview } from '../components/previews/ImagePreview';
-import { VideoPreview } from '../components/previews/VideoPreview';
-import { AudioPreview } from '../components/previews/AudioPreview';
-import { CodePreview } from '../components/previews/CodePreview';
-import { MarkdownPreview } from '../components/previews/MarkdownPreview';
 import { SniffedPreview } from '../components/previews/SniffedPreview';
-import { GenericPreview } from '../components/previews/GenericPreview';
+import { PreviewViewer } from '../components/previews/PreviewViewer';
+import { isMultiRequest, overCap } from '../components/previews/registry';
 import { getConfig, type DownloadConfig } from '../types/config';
 import { useTheme } from '../hooks/useTheme';
 import { useDownloadLimits } from '../hooks/useDownloadLimits';
@@ -18,10 +14,10 @@ import { DecryptPanel, type Decrypted } from '../components/DecryptPanel';
 import { hasEncryptedHint } from '../lib/password';
 import {
   resolvePreviewKind,
+  getExtension,
   type PreviewKind,
   resolveDownloadUrl,
   shouldSniffText,
-  isTextKind,
   MAX_TEXT_PREVIEW_BYTES,
   toDirectDownloadUrl,
 } from '../lib/preview';
@@ -41,6 +37,18 @@ type Encrypted = 'unknown' | 'yes' | 'no';
 
 const RASTER_IMAGES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
 
+/** Raster extensions, for a decrypted image whose stored type says nothing. Never SVG. */
+const RASTER_BY_EXTENSION: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+};
+
+const UNSTORED_TYPES = new Set(['', 'application/octet-stream']);
+
 interface DecryptedViewProps {
   readonly decrypted: Decrypted;
   readonly filename: string;
@@ -51,35 +59,31 @@ interface DecryptedViewProps {
  * a blob URL that only they read. Nothing is navigated to, and HTML and SVG are
  * only ever shown as source text or not at all.
  */
-/** What may be shown for a decrypted file: never SVG, only raster images, and text only up to the cap. */
-function SafePreview(props: {
-  readonly kind: PreviewKind;
-  readonly url: string;
-  readonly filename: string;
-  readonly type: string;
-}) {
-  const { kind, url, filename, type } = props;
-  if (kind === 'image') return <ImagePreview url={url} filename={filename} />;
-  if (kind === 'video') return <VideoPreview url={url} contentType={type} />;
-  if (kind === 'audio') return <AudioPreview url={url} filename={filename} />;
-  if (kind === 'code') return <CodePreview url={url} filename={filename} />;
-  if (kind === 'markdown') return <MarkdownPreview url={url} />;
-  return <GenericPreview filename={filename} contentType={type} />;
+/** The raster image type for a file name, only when the stored type is empty or generic. */
+function rasterByName(type: string, ext: string): string | undefined {
+  return UNSTORED_TYPES.has(type) ? RASTER_BY_EXTENSION[ext] : undefined;
 }
 
+/** What may be shown for a decrypted file: never SVG, only raster images, and text only up to the cap. */
 function decryptedPreviewKind(type: string, filename: string, size: number): PreviewKind {
-  const ext = filename.split('.').pop()?.toLowerCase();
+  const ext = getExtension(filename);
   if (type.includes('svg') || ext === 'svg') return 'generic';
-  const kind = resolvePreviewKind({ filename, contentType: type });
-  if (kind === 'image') return RASTER_IMAGES.has(type) ? kind : 'generic';
-  if (isTextKind(kind) && size > MAX_TEXT_PREVIEW_BYTES) return 'generic';
+  const kind = resolvePreviewKind({ filename, contentType: type, contentLength: String(size) });
+  if (kind === 'image')
+    return RASTER_IMAGES.has(type) || rasterByName(type, ext) ? kind : 'generic';
+  if (overCap(kind, size)) return 'generic';
   return kind;
 }
 
 function DecryptedView({ decrypted, filename }: DecryptedViewProps) {
-  const type = decrypted.contentType.split(';')[0].trim().toLowerCase();
-  const shown = decryptedPreviewKind(type, filename, decrypted.blob.size);
-  const blobType = isTextKind(shown) ? 'text/plain' : type;
+  const stored = decrypted.contentType.split(';')[0].trim().toLowerCase();
+  const shown = decryptedPreviewKind(stored, filename, decrypted.blob.size);
+  // An image with no stored type is shown by its extension, with the matching type.
+  const type =
+    shown === 'image' && !RASTER_IMAGES.has(stored)
+      ? (rasterByName(stored, getExtension(filename)) ?? stored)
+      : stored;
+  const blobType = shown === 'code' || shown === 'markdown' ? 'text/plain' : type;
   const url = useMemo(
     () =>
       shown === 'generic'
@@ -94,7 +98,7 @@ function DecryptedView({ decrypted, filename }: DecryptedViewProps) {
     [url]
   );
 
-  return <SafePreview kind={shown} url={url} filename={filename} type={type} />;
+  return <PreviewViewer kind={shown} url={url} filename={filename} contentType={type} />;
 }
 
 interface PreviewPlan {
@@ -110,7 +114,7 @@ interface PreviewPlan {
 function planPreview(config: DownloadConfig): PreviewPlan {
   const kind = resolvePreviewKind(config);
   const size = Number.parseInt(config.contentLength, 10);
-  const tooLarge = isTextKind(kind) && size > MAX_TEXT_PREVIEW_BYTES;
+  const tooLarge = overCap(kind, size);
   const sniff = shouldSniffText(config) && size <= MAX_TEXT_PREVIEW_BYTES;
   return { kind, size, tooLarge, sniff, fetchesFile: kind !== 'generic' || sniff };
 }
@@ -248,7 +252,7 @@ export function DownloadPage() {
   };
 
   const renderLimitedNotice = (kind: PreviewKind) => {
-    const player = kind === 'video' || kind === 'audio';
+    const player = isMultiRequest(kind);
     const reason =
       limits.status === 'limited'
         ? 'This file has a download limit.'
@@ -316,30 +320,27 @@ export function DownloadPage() {
       }
     }
 
-    switch (kind) {
-      case 'image':
-        return <ImagePreview url={downloadUrl} filename={config.filename} />;
-      case 'video':
-        return <VideoPreview url={downloadUrl} contentType={config.contentType} />;
-      case 'audio':
-        return <AudioPreview url={downloadUrl} filename={config.filename} />;
-      case 'code':
-        return <CodePreview url={downloadUrl} filename={config.filename} onPgp={markEncrypted} />;
-      case 'markdown':
-        return <MarkdownPreview url={downloadUrl} onPgp={markEncrypted} />;
-      default:
-        if (sniff) {
-          return (
-            <SniffedPreview
-              url={downloadUrl}
-              filename={config.filename}
-              contentType={config.contentType}
-              onPgp={markEncrypted}
-            />
-          );
-        }
-        return <GenericPreview filename={config.filename} contentType={config.contentType} />;
+    if (kind === 'generic' && sniff) {
+      return (
+        <SniffedPreview
+          url={downloadUrl}
+          filename={config.filename}
+          contentType={config.contentType}
+          onPgp={markEncrypted}
+          onGone={refresh}
+        />
+      );
     }
+    return (
+      <PreviewViewer
+        kind={kind}
+        url={downloadUrl}
+        filename={config.filename}
+        contentType={config.contentType}
+        onPgp={markEncrypted}
+        onGone={refresh}
+      />
+    );
   };
 
   // True while a preview that fetches the file is mounted (see renderPreview).

@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Highlight, themes } from 'prism-react-renderer';
 import { Copy, Check } from 'lucide-react';
 import { useFetchContent } from '../../hooks/useFetchContent';
 import { useReportPgp } from '../../hooks/useReportPgp';
 import { copyText } from '../../lib/clipboard';
+import { ensureGrammar, hasGrammar, languageForFile } from '../../lib/grammars';
 import { PreviewLoading, PreviewError } from './PreviewContainer';
 
 interface CodePreviewProps {
@@ -12,50 +13,26 @@ interface CodePreviewProps {
   readonly onPgp?: () => void;
 }
 
-function getLanguage(filename: string): string {
-  const ext = filename.split('.').pop()?.toLowerCase() || '';
-  const languageMap: Record<string, string> = {
-    js: 'javascript',
-    jsx: 'jsx',
-    ts: 'typescript',
-    tsx: 'tsx',
-    py: 'python',
-    rb: 'ruby',
-    go: 'go',
-    rs: 'rust',
-    java: 'java',
-    c: 'c',
-    cpp: 'cpp',
-    h: 'c',
-    hpp: 'cpp',
-    cs: 'csharp',
-    php: 'php',
-    swift: 'swift',
-    kt: 'kotlin',
-    scala: 'scala',
-    sh: 'bash',
-    bash: 'bash',
-    zsh: 'bash',
-    fish: 'bash',
-    ps1: 'powershell',
-    sql: 'sql',
-    html: 'html',
-    htm: 'html',
-    css: 'css',
-    scss: 'scss',
-    less: 'less',
-    json: 'json',
-    xml: 'xml',
-    yaml: 'yaml',
-    yml: 'yaml',
-    toml: 'toml',
-    md: 'markdown',
-    txt: 'text',
-    log: 'text',
-    dockerfile: 'docker',
-    makefile: 'makefile',
-  };
-  return languageMap[ext] || 'text';
+/**
+ * The language to colour with. The source is shown at once as plain text and
+ * coloured as soon as its grammar has loaded, so a slow or failed grammar chunk
+ * costs the colour and nothing else.
+ */
+function useGrammar(filename: string): string {
+  const wanted = languageForFile(filename);
+  const [, setLoaded] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    if (!hasGrammar(wanted)) {
+      void ensureGrammar(wanted).then((ok) => {
+        if (!cancelled && ok) setLoaded((n) => n + 1);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [wanted]);
+  return hasGrammar(wanted) ? wanted : 'text';
 }
 
 export function CodePreview({ url, filename, onPgp }: CodePreviewProps) {
@@ -72,7 +49,7 @@ export function CodePreview({ url, filename, onPgp }: CodePreviewProps) {
 export function CodeView({ code, filename }: { readonly code: string; readonly filename: string }) {
   const [copied, setCopied] = useState(false);
 
-  const language = getLanguage(filename);
+  const language = useGrammar(filename);
 
   const handleCopy = async () => {
     if (!(await copyText(code))) return;

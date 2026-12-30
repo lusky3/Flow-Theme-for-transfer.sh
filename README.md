@@ -33,9 +33,19 @@ Modern web frontend for [transfer.sh](https://github.com/dutchcoders/transfer.sh
 - Expiry and download limit options for uploads, and what is left shown on the download page
 - Optional password for uploads (server-side encryption), with in-browser decrypt on the download page
 - Dark / Light / System theme support
-- File previews (images, video, audio, code with syntax highlighting, markdown)
+- File previews (images, video, audio, code and config files with syntax highlighting, markdown), recognised by content type or, when the server sends none, by file name
 - Mobile responsive design
 - CLI usage examples
+
+## File previews
+
+transfer.sh ignores the type you upload with and picks one from the file extension using the server's own type list, so the same file can arrive with a different type, or none, on different installs. The download page uses the type when it is specific and falls back to the file name when the type is empty, `application/octet-stream` or known to mislead (`.dart` and `.srt` files are often typed as something else).
+
+- **Images, video and audio** by extension when there is no type, for example `.mov`, `.mkv`, `.avi`, `.m4v`, `.aac`, `.heic`, `.jxl`. When the browser cannot show or play a file (TIFF or PSD in Chromium, AVI) or it fails to load, the page shows the "Preview not available" card with a short reason, and does not fetch the file again.
+- **Markdown** (`.md`, `.markdown`).
+- **Source and text** as highlighted source: common languages, config files (`.env`, `.ini`, `.cfg`, `.properties`, `.toml`, `.tf`, `.proto`, `.graphql`), data and logs (`.jsonl`, `.csv`, `.tsv`, `.log`, `.srt`, `.gpx`), notebooks (`.ipynb`), documents such as `.tex` and `.adoc`, and dotfiles such as `.gitignore` and `.bashrc`. `.ts`, `.mts` and `.cts` files that the server types as video are shown as code up to 1 MB and as video above that.
+- **Unknown extensions** with no useful type are read once and shown as text only when the whole file, up to 1 MB, is valid UTF-8 without control bytes. Known binary extensions (archives, executables, documents, fonts) are never read.
+- Colouring for 17 more languages (Ruby, Java, C#, PHP, Scala, Bash, PowerShell, SCSS, Less, TOML, Docker, Makefile, diff, INI, Lua, Perl, R) is loaded on demand from `scripts/`, together with the viewers themselves, so a page only downloads the code for the kind of file it shows. If a viewer fails to load or throws, the card is shown instead; if only a colouring grammar fails to load, the source stays on screen as plain text.
 
 ## Expiry and download limits
 

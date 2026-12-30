@@ -158,4 +158,22 @@ describe('CodePreview', () => {
       expect(container.querySelector('.relative')).not.toBeInTheDocument();
     });
   });
+
+  it('shows plain text at once and colours it when the grammar has loaded', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      text: () => Promise.resolve('#!/bin/bash\nif [ -f x ]; then echo "hi"; fi\n'),
+    } as Response);
+
+    const { container } = render(
+      <CodePreview url="https://example.com/run.sh" filename="run.sh" />
+    );
+
+    await screen.findByText(/echo/);
+    // Bash is not bundled with the renderer: the coloured tokens appear once its chunk is in.
+    await waitFor(() => {
+      expect(container.querySelectorAll('pre span[style*="color"]').length).toBeGreaterThan(3);
+    });
+    expect(screen.getByText('echo').getAttribute('style')).toMatch(/color/);
+  });
 });

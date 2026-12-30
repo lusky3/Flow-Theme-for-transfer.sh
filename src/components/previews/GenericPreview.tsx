@@ -4,6 +4,8 @@ import { FileIcon, FileText, FileArchive, FileSpreadsheet } from 'lucide-react';
 interface GenericPreviewProps {
   readonly filename: string;
   readonly contentType: string;
+  /** Why a preview that was expected could not be shown. */
+  readonly reason?: string;
 }
 
 function getFileIcon(contentType: string, filename: string) {
@@ -29,7 +31,7 @@ function getFileIcon(contentType: string, filename: string) {
   return FileIcon;
 }
 
-export function GenericPreview({ filename, contentType }: GenericPreviewProps) {
+export function GenericPreview({ filename, contentType, reason }: GenericPreviewProps) {
   return (
     <div className="bg-gray-100 dark:bg-gray-900 rounded-lg p-12">
       <div className="flex flex-col items-center gap-4">
@@ -38,7 +40,9 @@ export function GenericPreview({ filename, contentType }: GenericPreviewProps) {
         })}
         <p className="text-lg font-medium text-center break-all">{filename}</p>
         <p className="text-sm text-gray-500">{contentType}</p>
-        <p className="text-sm text-gray-400">Preview not available for this file type</p>
+        <p className="text-sm text-gray-400">
+          {reason ? `Preview not available: ${reason}` : 'Preview not available for this file type'}
+        </p>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, firefox, webkit } from 'playwright';
@@ -17,7 +17,26 @@ export function lanAddress() {
   return null;
 }
 
-export async function startServer({ port = PORT, extraArgs = [] } = {}) {
+/**
+ * True when this host lets an unprivileged user bind-mount empty files over the
+ * system MIME type lists in a private mount namespace. The server asks those lists
+ * for a type by file extension, so hiding them reproduces a server with no type list.
+ */
+export function canHideMimeTypes() {
+  const probe = spawnSync(
+    'unshare',
+    [
+      '-rm',
+      'sh',
+      '-c',
+      'd=$(mktemp -d) && trap "rm -rf $d" EXIT && : > "$d/types" && mount --bind "$d" /usr/share/mime && mount --bind "$d/types" /etc/mime.types',
+    ],
+    { stdio: 'ignore' }
+  );
+  return probe.status === 0;
+}
+
+export async function startServer({ port = PORT, extraArgs = [], hideMimeTypes = false } = {}) {
   const bin = process.env.TRANSFERSH_BIN;
   if (!bin) throw new Error('Set TRANSFERSH_BIN to a transfer.sh binary');
   const webPath = resolve(process.env.WEB_PATH || 'dist');
@@ -35,7 +54,28 @@ export async function startServer({ port = PORT, extraArgs = [] } = {}) {
     webPath,
     ...extraArgs,
   ];
-  const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  let command = bin;
+  let commandArgs = args;
+  if (hideMimeTypes) {
+    // Run the server where /usr/share/mime and /etc/mime.types are empty.
+    const emptyDir = join(dir, 'empty-mime');
+    const emptyFile = join(dir, 'empty-mime.types');
+    mkdirSync(emptyDir);
+    writeFileSync(emptyFile, '');
+    command = 'unshare';
+    commandArgs = [
+      '-rm',
+      'sh',
+      '-c',
+      'mount --bind "$1" /usr/share/mime && mount --bind "$2" /etc/mime.types && shift 2 && exec "$@"',
+      'sh',
+      emptyDir,
+      emptyFile,
+      bin,
+      ...args,
+    ];
+  }
+  const child = spawn(command, commandArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (d) => (log += d));
   child.stderr.on('data', (d) => (log += d));

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { DownloadPage } from './Download';
 import type { DownloadConfig } from '../types/config';
 
@@ -78,8 +78,10 @@ describe('content on screen when it uses the last download', () => {
     const { gets } = stub({ heads: ['1', 'gone'] });
     const { container } = render(<DownloadPage />);
     fireEvent.click(await screen.findByRole('button', { name: /uses one download/ }));
-    const img = container.querySelector('img[src="https://transfer.sh/abc/pic.png"]');
-    expect(img).not.toBeNull();
+    await screen.findByTitle('Zoom in');
+    const selector = 'img[src="https://transfer.sh/abc/pic.png"]';
+    await waitFor(() => expect(container.querySelector(selector)).not.toBeNull());
+    const img = container.querySelector(selector);
     // Zoom state proves the viewer is not remounted.
     fireEvent.click(screen.getByTitle('Zoom in'));
     await settle();
@@ -134,7 +136,7 @@ describe('content on screen when it uses the last download', () => {
     fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'right' } });
     fireEvent.click(screen.getByRole('button', { name: 'Decrypt and download' }));
     await screen.findByTitle('Zoom in');
-    expect(container.querySelector('img[src="blob:mock"]')).not.toBeNull();
+    await waitFor(() => expect(container.querySelector('img[src="blob:mock"]')).not.toBeNull());
   });
 
   it('says why a wrong password failed even though it used the last download', async () => {

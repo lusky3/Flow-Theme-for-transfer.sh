@@ -1,18 +1,36 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ZoomIn, ZoomOut, RotateCw } from 'lucide-react';
+import { useAssignedSrc } from '../../hooks/useAssignedSrc';
+import { useLoadFailure } from '../../hooks/useLoadFailure';
+import { GenericPreview } from './GenericPreview';
 
 interface ImagePreviewProps {
   readonly url: string;
   readonly filename: string;
+  readonly contentType?: string;
+  readonly onGone?: () => void;
 }
 
-export function ImagePreview({ url, filename }: ImagePreviewProps) {
+export function ImagePreview({ url, filename, contentType = '', onGone }: ImagePreviewProps) {
   const [scale, setScale] = useState(1);
   const [rotation, setRotation] = useState(0);
+  // Set when the image fails to load. The file is not fetched again; one HEAD tells why.
+  const { reason, onError } = useLoadFailure(
+    url,
+    'the browser could not load or show this image.',
+    onGone
+  );
+  const image = useRef<HTMLImageElement>(null);
+
+  useAssignedSrc(image, url);
 
   const zoomIn = () => setScale((s) => Math.min(s + 0.25, 3));
   const zoomOut = () => setScale((s) => Math.max(s - 0.25, 0.5));
   const rotate = () => setRotation((r) => (r + 90) % 360);
+
+  if (reason) {
+    return <GenericPreview filename={filename} contentType={contentType} reason={reason} />;
+  }
 
   return (
     <div className="space-y-4">
@@ -32,8 +50,9 @@ export function ImagePreview({ url, filename }: ImagePreviewProps) {
       <div className="overflow-auto bg-gray-100 dark:bg-gray-900 rounded-lg p-4 max-h-[70vh]">
         <div className="flex items-center justify-center min-h-[200px]">
           <img
-            src={url}
+            ref={image}
             alt={filename}
+            onError={onError}
             className="max-w-full transition-transform duration-200"
             style={{
               transform: `scale(${scale}) rotate(${rotation}deg)`,
