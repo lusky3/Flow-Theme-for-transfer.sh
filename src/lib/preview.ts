@@ -181,10 +181,6 @@ export function looksLikeText(bytes: Uint8Array): boolean {
   }
 }
 
-export function isTextKind(kind: PreviewKind): boolean {
-  return kind === 'markdown' || kind === 'code';
-}
-
 /**
  * transfer.sh builds `.URL` from the decoded file name, so a name containing
  * `#`, `?` or `%` yields a broken URL (`/token/a#b.txt` points at `/token/a`).
