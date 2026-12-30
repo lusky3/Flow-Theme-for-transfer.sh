@@ -248,4 +248,23 @@ describe('renderPage', () => {
     ).rejects.toThrow('draw');
     expect(cleanup).toHaveBeenCalledTimes(1);
   });
+
+  it('draws at the device ratio with a transform, and never fits to a hidden (zero) width', async () => {
+    vi.stubGlobal('devicePixelRatio', 2);
+    const { pdf, lib, render } = fake();
+    const drawn = await renderPage({ ...base, pdf, lib, pageNumber: 1, zoom: null, width: 0 });
+    expect(drawn?.scale).toBe(1);
+    expect(render).toHaveBeenCalledWith(expect.objectContaining({ transform: [2, 0, 0, 2, 0, 0] }));
+    vi.unstubAllGlobals();
+  });
+
+  it('uses the smaller canvas cap on a phone', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('devicePixelRatio', 3);
+    const { pdf, lib } = fake();
+    const drawn = await renderPage({ ...base, pdf, lib, pageNumber: 1, zoom: 3, width: 300 });
+    const canvas = drawn?.element.querySelector('canvas');
+    expect((canvas?.width ?? 0) * (canvas?.height ?? 0)).toBeLessThanOrEqual(4_000_000);
+    vi.unstubAllGlobals();
+  });
 });

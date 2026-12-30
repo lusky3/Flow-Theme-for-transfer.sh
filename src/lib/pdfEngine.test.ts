@@ -33,3 +33,16 @@ describe('documentOptions', () => {
     }
   });
 });
+
+describe('loadPdfjs after a failed load', () => {
+  it('forgets the failure so a later PDF can try again', async () => {
+    vi.resetModules();
+    vi.doMock('pdfjs-dist/legacy/build/pdf.mjs', () => {
+      throw new Error('chunk 404');
+    });
+    const failing = await import('./pdfEngine');
+    await expect(failing.loadPdfjs()).rejects.toThrow();
+    vi.doMock('pdfjs-dist/legacy/build/pdf.mjs', () => lib);
+    await expect(failing.loadPdfjs()).resolves.toHaveProperty('GlobalWorkerOptions');
+  });
+});
