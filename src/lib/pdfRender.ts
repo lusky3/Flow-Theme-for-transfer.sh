@@ -153,6 +153,24 @@ interface RenderOptions {
   readonly signal: AbortSignal;
 }
 
+/** A canvas for the viewport, no larger than the pixel cap of the device. */
+function makeCanvas(viewport: Viewport) {
+  const cap = isPhone() ? MAX_CANVAS_PIXELS_PHONE : MAX_CANVAS_PIXELS;
+  const ratio = canvasOutputScale(
+    viewport.width,
+    viewport.height,
+    globalThis.devicePixelRatio || 1,
+    cap
+  );
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(viewport.width * ratio));
+  canvas.height = Math.max(1, Math.floor(viewport.height * ratio));
+  canvas.style.width = `${Math.floor(viewport.width)}px`;
+  canvas.style.height = `${Math.floor(viewport.height)}px`;
+  canvas.setAttribute('aria-hidden', 'true');
+  return { canvas, ratio };
+}
+
 /** Draws one page, its text layer and its links off screen. */
 export async function renderPage(options: RenderOptions): Promise<RenderedPage | null> {
   const { pdf, lib, pageNumber, zoom, width, goTo, signal } = options;
@@ -167,20 +185,7 @@ export async function renderPage(options: RenderOptions): Promise<RenderedPage |
     const natural = page.getViewport({ scale: 1 });
     const scale = clampZoom(zoom ?? (width > 0 ? width / natural.width : 1));
     const viewport = page.getViewport({ scale });
-    const cap = isPhone() ? MAX_CANVAS_PIXELS_PHONE : MAX_CANVAS_PIXELS;
-    const ratio = canvasOutputScale(
-      viewport.width,
-      viewport.height,
-      globalThis.devicePixelRatio || 1,
-      cap
-    );
-
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.floor(viewport.width * ratio));
-    canvas.height = Math.max(1, Math.floor(viewport.height * ratio));
-    canvas.style.width = `${Math.floor(viewport.width)}px`;
-    canvas.style.height = `${Math.floor(viewport.height)}px`;
-    canvas.setAttribute('aria-hidden', 'true');
+    const { canvas, ratio } = makeCanvas(viewport);
 
     const task = page.render({
       canvas,

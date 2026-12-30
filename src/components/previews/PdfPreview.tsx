@@ -153,13 +153,142 @@ interface PagesProps {
 
 type Zoom = number | 'fit';
 
+type KeyAction = 'next' | 'previous' | 'zoomIn' | 'zoomOut' | 'fit';
+
+/** What a key does in the viewer. The arrows turn pages only while the page does not scroll sideways. */
+function keyAction(key: string, sideways: boolean): KeyAction | null {
+  switch (key) {
+    case 'PageDown':
+      return 'next';
+    case 'PageUp':
+      return 'previous';
+    case 'ArrowRight':
+      return sideways ? null : 'next';
+    case 'ArrowLeft':
+      return sideways ? null : 'previous';
+    case '+':
+    case '=':
+      return 'zoomIn';
+    case '-':
+      return 'zoomOut';
+    case '0':
+      return 'fit';
+    default:
+      return null;
+  }
+}
+
+interface ToolbarProps {
+  readonly pageNumber: number;
+  readonly total: number;
+  readonly scale: number;
+  readonly fit: boolean;
+  readonly goTo: (pageNumber: number) => void;
+  readonly zoomBy: (delta: number) => void;
+  readonly fitWidth: () => void;
+}
+
+function ToolbarButton(props: {
+  readonly label: string;
+  readonly onClick: () => void;
+  readonly disabled?: boolean;
+  readonly pressed?: boolean;
+  readonly children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      disabled={props.disabled}
+      aria-pressed={props.pressed}
+      className="btn btn-ghost p-2"
+      title={props.label}
+      aria-label={props.label}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+function PdfToolbar({ pageNumber, total, scale, fit, goTo, zoomBy, fitWidth }: ToolbarProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commitDraft = () => {
+    const n = Number.parseInt(draft ?? '', 10);
+    if (Number.isFinite(n)) goTo(n);
+    setDraft(null);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="PDF controls">
+      <ToolbarButton
+        label="Previous page"
+        onClick={() => {
+          goTo(pageNumber - 1);
+        }}
+        disabled={pageNumber <= 1}
+      >
+        <ChevronLeft className="w-4 h-4" />
+      </ToolbarButton>
+      <div className="flex items-center gap-1 text-sm text-gray-600 dark:text-gray-300">
+        <input
+          aria-label="Page number"
+          type="text"
+          inputMode="numeric"
+          value={draft ?? String(pageNumber)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+          }}
+          onBlur={commitDraft}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitDraft();
+          }}
+          className="w-14 px-2 py-1 text-center border border-gray-300 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800"
+        />
+        <span>of {total}</span>
+      </div>
+      <ToolbarButton
+        label="Next page"
+        onClick={() => {
+          goTo(pageNumber + 1);
+        }}
+        disabled={pageNumber >= total}
+      >
+        <ChevronRight className="w-4 h-4" />
+      </ToolbarButton>
+      <span className="mx-1 h-5 border-l border-gray-300 dark:border-gray-700" aria-hidden="true" />
+      <ToolbarButton
+        label="Zoom out"
+        onClick={() => {
+          zoomBy(-ZOOM_STEP);
+        }}
+        disabled={scale <= MIN_ZOOM}
+      >
+        <ZoomOut className="w-4 h-4" />
+      </ToolbarButton>
+      <span className="text-sm text-gray-500 dark:text-gray-400" aria-live="polite">
+        {Math.round(scale * 100)}%
+      </span>
+      <ToolbarButton
+        label="Zoom in"
+        onClick={() => {
+          zoomBy(ZOOM_STEP);
+        }}
+        disabled={scale >= MAX_ZOOM}
+      >
+        <ZoomIn className="w-4 h-4" />
+      </ToolbarButton>
+      <ToolbarButton label="Fit to width" onClick={fitWidth} pressed={fit}>
+        <Maximize2 className="w-4 h-4" />
+      </ToolbarButton>
+    </div>
+  );
+}
+
 function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
   const total = pdf.numPages;
   const [pageNumber, setPageNumber] = useState(1);
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [shownScale, setShownScale] = useState(1);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [draft, setDraft] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const width = useWidth(scroller);
@@ -214,110 +343,33 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
     setZoom(clampZoom(Math.round((shownScale + delta) / ZOOM_STEP) * ZOOM_STEP));
   };
 
-  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+  const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.target !== event.currentTarget) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const el = event.currentTarget;
-    const sideways = el.scrollWidth > el.clientWidth;
-    const keys: Record<string, () => void> = {
-      PageDown: () => goTo(pageNumber + 1),
-      PageUp: () => goTo(pageNumber - 1),
-      '+': () => zoomBy(ZOOM_STEP),
-      '=': () => zoomBy(ZOOM_STEP),
-      '-': () => zoomBy(-ZOOM_STEP),
-      '0': () => setZoom('fit'),
-    };
-    if (!sideways) {
-      keys.ArrowRight = keys.PageDown;
-      keys.ArrowLeft = keys.PageUp;
-    }
-    const action = keys[event.key];
-    if (!action || event.ctrlKey || event.metaKey || event.altKey) return;
+    const action = keyAction(event.key, el.scrollWidth > el.clientWidth);
+    if (!action) return;
     event.preventDefault();
-    action();
-  };
-
-  const commitDraft = () => {
-    const n = Number.parseInt(draft ?? '', 10);
-    if (Number.isFinite(n)) goTo(n);
-    setDraft(null);
+    if (action === 'next') goTo(pageNumber + 1);
+    else if (action === 'previous') goTo(pageNumber - 1);
+    else if (action === 'zoomIn') zoomBy(ZOOM_STEP);
+    else if (action === 'zoomOut') zoomBy(-ZOOM_STEP);
+    else setZoom('fit');
   };
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="PDF controls">
-        <button
-          type="button"
-          onClick={() => goTo(pageNumber - 1)}
-          disabled={pageNumber <= 1}
-          className="btn btn-ghost p-2"
-          title="Previous page"
-          aria-label="Previous page"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        <div className="flex items-center gap-1 text-sm text-gray-600 dark:text-gray-300">
-          <input
-            aria-label="Page number"
-            type="text"
-            inputMode="numeric"
-            value={draft ?? String(pageNumber)}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commitDraft}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') commitDraft();
-            }}
-            className="w-14 px-2 py-1 text-center border border-gray-300 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800"
-          />
-          <span>of {total}</span>
-        </div>
-        <button
-          type="button"
-          onClick={() => goTo(pageNumber + 1)}
-          disabled={pageNumber >= total}
-          className="btn btn-ghost p-2"
-          title="Next page"
-          aria-label="Next page"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
-        <span
-          className="mx-1 h-5 border-l border-gray-300 dark:border-gray-700"
-          aria-hidden="true"
-        />
-        <button
-          type="button"
-          onClick={() => zoomBy(-ZOOM_STEP)}
-          disabled={shownScale <= MIN_ZOOM}
-          className="btn btn-ghost p-2"
-          title="Zoom out"
-          aria-label="Zoom out"
-        >
-          <ZoomOut className="w-4 h-4" />
-        </button>
-        <span className="text-sm text-gray-500 dark:text-gray-400" aria-live="polite">
-          {Math.round(shownScale * 100)}%
-        </span>
-        <button
-          type="button"
-          onClick={() => zoomBy(ZOOM_STEP)}
-          disabled={shownScale >= MAX_ZOOM}
-          className="btn btn-ghost p-2"
-          title="Zoom in"
-          aria-label="Zoom in"
-        >
-          <ZoomIn className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setZoom('fit')}
-          aria-pressed={zoom === 'fit'}
-          className="btn btn-ghost p-2"
-          title="Fit to width"
-          aria-label="Fit to width"
-        >
-          <Maximize2 className="w-4 h-4" />
-        </button>
-      </div>
+      <PdfToolbar
+        pageNumber={pageNumber}
+        total={total}
+        scale={shownScale}
+        fit={zoom === 'fit'}
+        goTo={goTo}
+        zoomBy={zoomBy}
+        fitWidth={() => {
+          setZoom('fit');
+        }}
+      />
 
       {/* A scrollable area has to take focus for the keyboard to scroll it and to turn pages. */}
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}

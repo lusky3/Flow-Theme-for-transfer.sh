@@ -232,7 +232,7 @@ describe('PdfPreview', () => {
 
   it('does not render once unmounted mid-load', async () => {
     serve();
-    const gate: { release: (v: unknown) => void } = { release: () => undefined };
+    const gate: { release: (value: unknown) => void } = { release: () => undefined };
     engine.getDocument.mockImplementation(() => ({
       promise: new Promise((resolve) => {
         gate.release = resolve;
@@ -244,8 +244,9 @@ describe('PdfPreview', () => {
       expect(engine.getDocument).toHaveBeenCalled();
     });
     unmount();
-    await act(async () => {
+    await act(() => {
       gate.release({ numPages: 1, loadingTask: { destroy: engine.destroy } });
+      return Promise.resolve();
     });
     expect(engine.renderPage).not.toHaveBeenCalled();
   });
@@ -334,7 +335,7 @@ describe('PdfPreview', () => {
         constructor(callback: () => void) {
           observers.push(callback);
         }
-        observe() {}
+        observe = vi.fn();
         disconnect = disconnect;
       }
     );
@@ -355,7 +356,7 @@ describe('PdfPreview', () => {
   it('frees a page that finishes drawing after it was dropped', async () => {
     serve();
     openWith({ numPages: 2 });
-    const gate: { release: (v: unknown) => void } = { release: () => undefined };
+    const gate: { release: (value: unknown) => void } = { release: () => undefined };
     engine.renderPage.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -367,8 +368,9 @@ describe('PdfPreview', () => {
       expect(engine.renderPage).toHaveBeenCalledTimes(1);
     });
     unmount();
-    await act(async () => {
+    await act(() => {
       gate.release({ element: document.createElement('div'), scale: 1, dispose: engine.disposed });
+      return Promise.resolve();
     });
     expect(engine.disposed).toHaveBeenCalledTimes(1);
   });
@@ -387,7 +389,7 @@ describe('PdfPreview', () => {
   it('does not show a failure from a page that was dropped', async () => {
     serve();
     openWith({ numPages: 1 });
-    const gate: { fail: (e: unknown) => void } = { fail: () => undefined };
+    const gate: { fail: (error: unknown) => void } = { fail: () => undefined };
     engine.renderPage.mockImplementationOnce(
       () =>
         new Promise((_resolve, reject) => {
@@ -399,8 +401,9 @@ describe('PdfPreview', () => {
       expect(engine.renderPage).toHaveBeenCalledTimes(1);
     });
     unmount();
-    await act(async () => {
+    await act(() => {
       gate.fail(new Error('cancelled'));
+      return Promise.resolve();
     });
     expect(screen.queryByText(/could not be drawn/)).toBeNull();
   });
