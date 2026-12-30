@@ -1,40 +1,13 @@
 // Small PDF files built by hand for the PDF viewer tests: no fixture files, no tools.
-import { createHash } from 'node:crypto';
+// A PDF that needs the password "open-sesame" to open (made once with the 40-bit RC4 security
+// handler of PDF 1.4, the oldest one), kept as bytes so no cipher code is needed here.
+const LOCKED_PDF = Buffer.from(
+  'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFs0IDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago0IDAgb2JqCjw8IC9UeXBlIC9QYWdlIC9QYXJlbnQgMiAwIFIgL01lZGlhQm94IFswIDAgNjEyIDc5Ml0gL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgMyAwIFIgPj4gPj4gL0NvbnRlbnRzIDUgMCBSID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggMzcgPj4Kc3RyZWFtCnhdjfZQU5+RJG8JvWiUSmUDn2x4lROhKuBpz00rYc+AvZ1fCgMKZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAxODUgMDAwMDAgbiAKMDAwMDAwMDMxMSAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgL0lEIFs8MzAzMTMyMzMzNDM1MzYzNzM4Mzk2MTYyNjM2NDY1NjY+IDwzMDMxMzIzMzM0MzUzNjM3MzgzOTYxNjI2MzY0NjU2Nj5dIC9FbmNyeXB0IDw8IC9GaWx0ZXIgL1N0YW5kYXJkIC9WIDEgL1IgMiAvTyA8OTNhNTJkZmFjZmRkMjlmNWM3MGUxNTc1NmIyMGJmYWJiMGE0MjMyZGY4ZmU1Nzg3NmQ5M2IyZGNhOTBlM2Y0ZT4gL1UgPGYxZTVhOTkyOWQwNzA3NDc4NTU2YTA4ZWFjYjg5MTdlYjlhZGQzOGQwZThmMGMzOTU1NDg5ZGNlNTFkMDJiOWY+IC9QIC00ID4+ID4+CnN0YXJ0eHJlZgozOTgKJSVFT0YK',
+  'base64'
+);
 
-const PAD = Buffer.from('28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A', 'hex');
-
-/** RC4, which the oldest PDF security handler uses. */
-function rc4(key, data) {
-  const s = Array.from({ length: 256 }, (_, i) => i);
-  let j = 0;
-  for (let i = 0; i < 256; i++) {
-    j = (j + s[i] + key[i % key.length]) & 255;
-    [s[i], s[j]] = [s[j], s[i]];
-  }
-  const out = Buffer.alloc(data.length);
-  let a = 0;
-  let b = 0;
-  for (let n = 0; n < data.length; n++) {
-    a = (a + 1) & 255;
-    b = (b + s[a]) & 255;
-    [s[a], s[b]] = [s[b], s[a]];
-    out[n] = data[n] ^ s[(s[a] + s[b]) & 255];
-  }
-  return out;
-}
-
-const md5 = (...parts) => createHash('md5').update(Buffer.concat(parts)).digest();
-const padded = (password) => Buffer.concat([Buffer.from(password, 'latin1'), PAD]).subarray(0, 32);
-const hex = (buf) => `<${buf.toString('hex')}>`;
-
-/** The keys of a 40-bit RC4 security handler (revision 2) that asks for `password` to open the file. */
-function encryption(password, id) {
-  const owner = rc4(md5(padded('owner-secret')).subarray(0, 5), padded(password));
-  const flags = Buffer.alloc(4);
-  flags.writeInt32LE(-4);
-  const key = md5(padded(password), owner, flags, id).subarray(0, 5);
-  return { key, owner, user: rc4(key, PAD) };
-}
+/** A PDF that asks for a password to open. */
+export const lockedPdf = () => Buffer.from(LOCKED_PDF);
 
 const escapeText = (text) => text.replaceAll(/[\\()]/g, String.raw`\$&`);
 
@@ -43,12 +16,10 @@ const pageContent = (text) => `BT /F1 36 Tf 72 700 Td (${escapeText(text)}) Tj E
 
 /**
  * A PDF with one page per entry of `pages` (each page says its text in Helvetica, a standard font
- * the viewer has to load). `password` makes it need that password to open. `link` adds a link
+ * the viewer has to load). `link` adds a link
  * box over the top of the first page.
  */
-export function makePdf({ pages = ['Page one'], password, link } = {}) {
-  const id = Buffer.from('0123456789abcdef');
-  const enc = password === undefined ? null : encryption(password, id);
+export function makePdf({ pages = ['Page one'], link } = {}) {
   const objects = [];
   const add = (body) => objects.push(body);
   const count = pages.length;
@@ -66,14 +37,7 @@ export function makePdf({ pages = ['Page one'], password, link } = {}) {
     add(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentObj} 0 R${annots} >>`
     );
-    const raw = Buffer.from(pageContent(text), 'latin1');
-    const data = enc
-      ? rc4(
-          md5(enc.key, Buffer.from([contentObj & 255, contentObj >> 8, 0, 0, 0])).subarray(0, 10),
-          raw
-        )
-      : raw;
-    add({ stream: data });
+    add({ stream: Buffer.from(pageContent(text), 'latin1') });
   });
   const parts = [Buffer.from('%PDF-1.4\n')];
   const offsets = [];
@@ -92,10 +56,7 @@ export function makePdf({ pages = ['Page one'], password, link } = {}) {
   const xref = parts.reduce((n, p) => n + p.length, 0);
   let table = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   for (const offset of offsets) table += `${String(offset).padStart(10, '0')} 00000 n \n`;
-  const encrypt = enc
-    ? ` /Encrypt << /Filter /Standard /V 1 /R 2 /O ${hex(enc.owner)} /U ${hex(enc.user)} /P -4 >>`
-    : '';
-  table += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /ID [${hex(id)} ${hex(id)}]${encrypt} >>\nstartxref\n${xref}\n%%EOF\n`;
+  table += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   parts.push(Buffer.from(table));
   return Buffer.concat(parts);
 }

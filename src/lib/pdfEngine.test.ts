@@ -1,0 +1,35 @@
+import { describe, expect, it, vi } from 'vitest';
+
+const lib = vi.hoisted(() => ({ GlobalWorkerOptions: { workerSrc: '' } }));
+vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => lib);
+
+const { documentOptions, loadPdfjs } = await import('./pdfEngine');
+
+describe('loadPdfjs', () => {
+  it('loads the library once and points its worker at the scripts folder', async () => {
+    const first = await loadPdfjs();
+    const second = await loadPdfjs();
+    expect(first).toBe(second);
+    expect(lib.GlobalWorkerOptions.workerSrc).toMatch(/\/pdfjs\/pdf\.worker\.min\.js$/);
+  });
+});
+
+describe('documentOptions', () => {
+  const options = documentOptions(new Uint8Array([1]));
+
+  it('hands over the bytes, not an address, and turns off everything that fetches or runs', () => {
+    expect(options.data).toBeInstanceOf(Uint8Array);
+    expect(options).not.toHaveProperty('url');
+    expect(options.disableRange).toBe(true);
+    expect(options.disableStream).toBe(true);
+    expect(options.disableAutoFetch).toBe(true);
+    expect(options.enableXfa).toBe(false);
+    expect(options.useSystemFonts).toBe(false);
+  });
+
+  it('takes its data files from the relative pdfjs folder', () => {
+    for (const key of ['cMapUrl', 'standardFontDataUrl', 'wasmUrl', 'iccUrl'] as const) {
+      expect(options[key]).toMatch(/\/pdfjs\/[a-z_]+\/$/);
+    }
+  });
+});

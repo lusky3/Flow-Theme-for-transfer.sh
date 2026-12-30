@@ -4,7 +4,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PORT, launchBrowser, putFile, startPrefixProxy, startServer } from './helpers.mjs';
-import { damagedPdf, makePdf, oversizedPdf } from './pdf-fixtures.mjs';
+import { damagedPdf, lockedPdf, makePdf, oversizedPdf } from './pdf-fixtures.mjs';
 
 const BACKEND = PORT;
 const PREFIXED_BACKEND = Number(process.env.E2E_PDF_PREFIXED_PORT || 18086);
@@ -152,7 +152,7 @@ describe('PDF viewer on the real server', () => {
   });
 
   test('a PDF with its own password says so and offers Download', async () => {
-    const url = await upload('locked.pdf', makePdf({ password: 'open-sesame' }));
+    const url = await upload('locked.pdf', lockedPdf());
     const page = await newPage();
     await page.goto(url, { waitUntil: 'load' });
     await page.getByText('This PDF needs a password. Download it to open it.').waitFor({
