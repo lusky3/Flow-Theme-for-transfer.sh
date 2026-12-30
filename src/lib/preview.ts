@@ -70,6 +70,20 @@ const MISLEADING_TYPES = new Set(['application/vnd.dart', 'application/x-subrip'
 /** TypeScript files that hosts also list as MPEG transport streams. */
 const TS_EXTENSIONS = new Set(['ts', 'mts', 'cts']);
 
+/**
+ * Types a `.ts`, `.mts` or `.cts` file can arrive with: the MPEG transport stream type, the Qt
+ * Linguist type that Debian and the official Docker image list for `.ts`, no usable type, and
+ * the Docker image's `model/vnd.mts` for `.mts`.
+ */
+function isTransportStreamType(type: string, ext: string): boolean {
+  return (
+    type === 'video/mp2t' ||
+    type === 'text/vnd.trolltech.linguist' ||
+    UNKNOWN_TYPES.has(type) ||
+    (ext === 'mts' && type === 'model/vnd.mts')
+  );
+}
+
 function baseType(contentType: string | undefined): string {
   return (contentType || '').split(';')[0].trim().toLowerCase();
 }
@@ -139,7 +153,7 @@ export function resolvePreviewKind(config: PreviewInput): PreviewKind {
   const type = baseType(config.contentType);
   const ext = getExtension(config.filename || '');
 
-  if (type === 'video/mp2t' && TS_EXTENSIONS.has(ext)) {
+  if (TS_EXTENSIONS.has(ext) && isTransportStreamType(type, ext)) {
     return transportStreamKind(config.contentLength);
   }
   return mediaKind(type, ext) ?? textKind(type, ext);

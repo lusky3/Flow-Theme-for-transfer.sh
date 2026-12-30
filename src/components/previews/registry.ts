@@ -8,6 +8,8 @@ export interface ViewerProps {
   readonly contentType: string;
   /** Called when the loaded text turns out to be PGP armour, i.e. an encrypted file. */
   readonly onPgp?: () => void;
+  /** Called when a failed request shows the file is gone, so the page can refresh its limits. */
+  readonly onGone?: () => void;
 }
 
 export interface ViewerSpec {

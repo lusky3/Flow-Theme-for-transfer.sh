@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ImagePreview } from './ImagePreview';
 
@@ -82,11 +82,14 @@ describe('ImagePreview', () => {
     expect(img).toHaveStyle({ transform: 'scale(1) rotate(0deg)' });
   });
 
-  it('shows the card with a reason when the browser cannot show the file', () => {
+  it('shows the card with a reason when the browser cannot show the file', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200 } as Response);
     const { container } = render(<ImagePreview url="/a.tiff" filename="a.tiff" />);
     fireEvent.error(container.querySelector('img') as Element);
     expect(
-      screen.getByText(/Preview not available: the browser could not load or show this image/)
+      await screen.findByText(
+        /Preview not available: the browser could not load or show this image/
+      )
     ).toBeInTheDocument();
     expect(container.querySelector('img')).toBeNull();
   });

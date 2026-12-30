@@ -253,6 +253,34 @@ describe('previews of decrypted files', () => {
     await waitFor(() => expect(container.querySelector('img[src="blob:mock"]')).not.toBeNull());
   });
 
+  it.each([
+    ['a.png', '', 'image/png'],
+    ['A.JPG', 'application/octet-stream', 'image/jpeg'],
+    ['a.jpeg', '', 'image/jpeg'],
+    ['a.gif', '', 'image/gif'],
+    ['a.webp', '', 'image/webp'],
+    ['a.avif', '', 'image/avif'],
+  ])('previews %s with stored type %j as %s', async (name, stored, blobType) => {
+    const create = vi.fn(() => 'blob:mock');
+    globalThis.URL.createObjectURL = create;
+    const { container } = await decryptAs(name, stored);
+    await waitFor(() => expect(container.querySelector('img[src="blob:mock"]')).not.toBeNull());
+    const blobs = (create.mock.calls as unknown as [Blob][]).map((c) => c[0].type);
+    expect(blobs.at(-1)).toBe(blobType);
+  });
+
+  it.each([
+    ['a.svg', ''],
+    ['A.SVG', 'application/octet-stream'],
+    ['a.svg', 'image/png'],
+    ['pic.png', 'image/svg+xml'],
+    ['a.bmp', ''],
+  ])('never renders %s with stored type %j as an image', async (name, stored) => {
+    const { container } = await decryptAs(name, stored, '<svg onload="alert(1)"/>');
+    expect(screen.getByText(/Preview not available/)).toBeInTheDocument();
+    expect(container.querySelector('img, svg[onload], iframe, object, embed')).toBeNull();
+  });
+
   it('previews video and audio with players', async () => {
     const v = await decryptAs('a.mp4', 'video/mp4');
     await waitFor(() => expect(v.container.querySelector('video')).not.toBeNull());

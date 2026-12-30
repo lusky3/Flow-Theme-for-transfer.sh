@@ -37,6 +37,18 @@ type Encrypted = 'unknown' | 'yes' | 'no';
 
 const RASTER_IMAGES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
 
+/** Raster extensions, for a decrypted image whose stored type says nothing. Never SVG. */
+const RASTER_BY_EXTENSION: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+};
+
+const UNSTORED_TYPES = new Set(['', 'application/octet-stream']);
+
 interface DecryptedViewProps {
   readonly decrypted: Decrypted;
   readonly filename: string;
@@ -47,19 +59,30 @@ interface DecryptedViewProps {
  * a blob URL that only they read. Nothing is navigated to, and HTML and SVG are
  * only ever shown as source text or not at all.
  */
+/** The raster image type for a file name, only when the stored type is empty or generic. */
+function rasterByName(type: string, ext: string): string | undefined {
+  return UNSTORED_TYPES.has(type) ? RASTER_BY_EXTENSION[ext] : undefined;
+}
+
 /** What may be shown for a decrypted file: never SVG, only raster images, and text only up to the cap. */
 function decryptedPreviewKind(type: string, filename: string, size: number): PreviewKind {
   const ext = getExtension(filename);
   if (type.includes('svg') || ext === 'svg') return 'generic';
   const kind = resolvePreviewKind({ filename, contentType: type, contentLength: String(size) });
-  if (kind === 'image') return RASTER_IMAGES.has(type) ? kind : 'generic';
+  if (kind === 'image')
+    return RASTER_IMAGES.has(type) || rasterByName(type, ext) ? kind : 'generic';
   if (overCap(kind, size)) return 'generic';
   return kind;
 }
 
 function DecryptedView({ decrypted, filename }: DecryptedViewProps) {
-  const type = decrypted.contentType.split(';')[0].trim().toLowerCase();
-  const shown = decryptedPreviewKind(type, filename, decrypted.blob.size);
+  const stored = decrypted.contentType.split(';')[0].trim().toLowerCase();
+  const shown = decryptedPreviewKind(stored, filename, decrypted.blob.size);
+  // An image with no stored type is shown by its extension, with the matching type.
+  const type =
+    shown === 'image' && !RASTER_IMAGES.has(stored)
+      ? (rasterByName(stored, getExtension(filename)) ?? stored)
+      : stored;
   const blobType = shown === 'code' || shown === 'markdown' ? 'text/plain' : type;
   const url = useMemo(
     () =>
@@ -304,6 +327,7 @@ export function DownloadPage() {
           filename={config.filename}
           contentType={config.contentType}
           onPgp={markEncrypted}
+          onGone={refresh}
         />
       );
     }
@@ -314,6 +338,7 @@ export function DownloadPage() {
         filename={config.filename}
         contentType={config.contentType}
         onPgp={markEncrypted}
+        onGone={refresh}
       />
     );
   };

@@ -1,27 +1,27 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Music } from 'lucide-react';
 import { useAssignedSrc } from '../../hooks/useAssignedSrc';
+import { useLoadFailure } from '../../hooks/useLoadFailure';
 import { GenericPreview } from './GenericPreview';
 
 interface AudioPreviewProps {
   readonly url: string;
   readonly filename: string;
   readonly contentType?: string;
+  readonly onGone?: () => void;
 }
 
-export function AudioPreview({ url, filename, contentType = '' }: AudioPreviewProps) {
-  // Set when the browser cannot play the file. The file is not fetched again.
-  const [failed, setFailed] = useState(false);
+export function AudioPreview({ url, filename, contentType = '', onGone }: AudioPreviewProps) {
+  // Set when the file fails to load. The file is not fetched again; one HEAD tells why.
+  const { reason, onError } = useLoadFailure(
+    url,
+    'the browser could not load or play this audio file.',
+    onGone
+  );
   const audio = useRef<HTMLAudioElement>(null);
   useAssignedSrc(audio, url);
-  if (failed) {
-    return (
-      <GenericPreview
-        filename={filename}
-        contentType={contentType}
-        reason="the browser could not load or play this audio file."
-      />
-    );
+  if (reason) {
+    return <GenericPreview filename={filename} contentType={contentType} reason={reason} />;
   }
   return (
     <div className="bg-gray-100 dark:bg-gray-900 rounded-lg p-8">
@@ -32,14 +32,7 @@ export function AudioPreview({ url, filename, contentType = '' }: AudioPreviewPr
 
         <p className="font-medium text-center break-all">{filename}</p>
 
-        <audio
-          controls
-          ref={audio}
-          className="w-full max-w-md"
-          onError={() => {
-            setFailed(true);
-          }}
-        >
+        <audio controls ref={audio} className="w-full max-w-md" onError={onError}>
           <track kind="captions" />
           Your browser does not support the audio element.
         </audio>

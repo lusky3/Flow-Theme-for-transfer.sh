@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { AudioPreview } from './AudioPreview';
 
@@ -31,11 +31,14 @@ describe('AudioPreview', () => {
     expect(container.querySelector('svg')).toBeInTheDocument();
   });
 
-  it('shows the card with a reason when the browser cannot show the file', () => {
+  it('shows the card with a reason when the browser cannot show the file', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200 } as Response);
     const { container } = render(<AudioPreview url="/a.wma" filename="a.wma" />);
     fireEvent.error(container.querySelector('audio') as Element);
     expect(
-      screen.getByText(/Preview not available: the browser could not load or play this audio/)
+      await screen.findByText(
+        /Preview not available: the browser could not load or play this audio/
+      )
     ).toBeInTheDocument();
     expect(container.querySelector('audio')).toBeNull();
   });

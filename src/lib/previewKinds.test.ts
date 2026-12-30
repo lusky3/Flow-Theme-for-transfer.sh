@@ -124,3 +124,28 @@ describe('sniffing unknown extensions', () => {
     }
   );
 });
+
+describe('.ts, .mts and .cts under the types hosts give them', () => {
+  const types = ['video/mp2t', 'text/vnd.trolltech.linguist', '', 'application/octet-stream'];
+  describe.each(types)('with type %j', (type) => {
+    it.each(['a.ts', 'a.mts', 'a.cts', 'A.TS'])(
+      '%s is code up to the cap and video above it',
+      (name) => {
+        expect(kindOf(name, type, String(MAX_TEXT_PREVIEW_BYTES))).toBe('code');
+        expect(kindOf(name, type, String(MAX_TEXT_PREVIEW_BYTES + 1))).toBe('video');
+      }
+    );
+  });
+
+  it('applies the rule to .mts typed model/vnd.mts', () => {
+    expect(kindOf('a.mts', 'model/vnd.mts', String(MAX_TEXT_PREVIEW_BYTES))).toBe('code');
+    expect(kindOf('a.mts', 'model/vnd.mts', String(MAX_TEXT_PREVIEW_BYTES + 1))).toBe('video');
+  });
+
+  it('keeps other text types and other names as they were', () => {
+    expect(kindOf('a.ts', 'text/plain', String(MAX_TEXT_PREVIEW_BYTES + 1))).toBe('code');
+    expect(kindOf('a.js', 'text/vnd.trolltech.linguist', String(MAX_TEXT_PREVIEW_BYTES + 1))).toBe(
+      'code'
+    );
+  });
+});

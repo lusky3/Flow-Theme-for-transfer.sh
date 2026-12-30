@@ -1,19 +1,25 @@
 import { useRef, useState } from 'react';
 import { ZoomIn, ZoomOut, RotateCw } from 'lucide-react';
 import { useAssignedSrc } from '../../hooks/useAssignedSrc';
+import { useLoadFailure } from '../../hooks/useLoadFailure';
 import { GenericPreview } from './GenericPreview';
 
 interface ImagePreviewProps {
   readonly url: string;
   readonly filename: string;
   readonly contentType?: string;
+  readonly onGone?: () => void;
 }
 
-export function ImagePreview({ url, filename, contentType = '' }: ImagePreviewProps) {
+export function ImagePreview({ url, filename, contentType = '', onGone }: ImagePreviewProps) {
   const [scale, setScale] = useState(1);
   const [rotation, setRotation] = useState(0);
-  // Set when the browser cannot decode the image (TIFF, PSD). The file is not fetched again.
-  const [failed, setFailed] = useState(false);
+  // Set when the image fails to load. The file is not fetched again; one HEAD tells why.
+  const { reason, onError } = useLoadFailure(
+    url,
+    'the browser could not load or show this image.',
+    onGone
+  );
   const image = useRef<HTMLImageElement>(null);
 
   useAssignedSrc(image, url);
@@ -22,14 +28,8 @@ export function ImagePreview({ url, filename, contentType = '' }: ImagePreviewPr
   const zoomOut = () => setScale((s) => Math.max(s - 0.25, 0.5));
   const rotate = () => setRotation((r) => (r + 90) % 360);
 
-  if (failed) {
-    return (
-      <GenericPreview
-        filename={filename}
-        contentType={contentType}
-        reason="the browser could not load or show this image."
-      />
-    );
+  if (reason) {
+    return <GenericPreview filename={filename} contentType={contentType} reason={reason} />;
   }
 
   return (
@@ -52,9 +52,7 @@ export function ImagePreview({ url, filename, contentType = '' }: ImagePreviewPr
           <img
             ref={image}
             alt={filename}
-            onError={() => {
-              setFailed(true);
-            }}
+            onError={onError}
             className="max-w-full transition-transform duration-200"
             style={{
               transform: `scale(${scale}) rotate(${rotation}deg)`,

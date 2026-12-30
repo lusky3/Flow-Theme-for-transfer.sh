@@ -74,4 +74,37 @@ describe('SniffedPreview', () => {
     });
     expect(screen.queryByText('late')).toBeNull();
   });
+
+  it.each([404, 410])(
+    'says the file is gone on %i without a HEAD and refreshes the limits',
+    async (status) => {
+      const spy = vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status } as Response);
+      const onGone = vi.fn();
+      render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" onGone={onGone} />);
+      expect(await screen.findByText(/this file is no longer available/)).toBeInTheDocument();
+      expect(onGone).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('says the file could not be loaded on a 500 or a dropped connection', async () => {
+    const spy = vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status: 500 } as Response);
+    const first = render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
+    expect(await screen.findByText(/the file could not be loaded/)).toBeInTheDocument();
+    first.unmount();
+    spy.mockRejectedValue(new TypeError('network'));
+    render(<SniffedPreview url="/id/NOTES" filename="NOTES" contentType="" />);
+    expect(await screen.findByText(/the file could not be loaded/)).toBeInTheDocument();
+    expect(screen.queryByText(/for this file type/)).toBeNull();
+  });
+
+  it('keeps the file type message for content that is not text', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      arrayBuffer: () => Promise.resolve(new Uint8Array([0, 1, 2]).buffer),
+    } as Response);
+    render(<SniffedPreview url="/id/DATA" filename="DATA" contentType="" />);
+    expect(await screen.findByText(/Preview not available for this file type/)).toBeInTheDocument();
+  });
 });

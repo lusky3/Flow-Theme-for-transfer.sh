@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent, screen } from '@testing-library/react';
 import { VideoPreview } from './VideoPreview';
 
@@ -37,11 +37,14 @@ describe('VideoPreview', () => {
     expect(video).toHaveAttribute('preload', 'metadata');
   });
 
-  it('shows the card with a reason when the browser cannot show the file', () => {
+  it('shows the card with a reason when the browser cannot show the file', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200 } as Response);
     const { container } = render(<VideoPreview url="/a.avi" contentType="video/x-msvideo" />);
     fireEvent.error(container.querySelector('video') as Element);
     expect(
-      screen.getByText(/Preview not available: the browser could not load or play this video/)
+      await screen.findByText(
+        /Preview not available: the browser could not load or play this video/
+      )
     ).toBeInTheDocument();
     expect(container.querySelector('video')).toBeNull();
   });
