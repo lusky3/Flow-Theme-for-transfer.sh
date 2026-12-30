@@ -489,7 +489,9 @@ describe('PdfPreview', () => {
     serve();
     const reason: unknown = 'plain text';
     engine.getDocument.mockImplementation(() => ({
-      promise: Promise.reject(reason),
+      promise: Promise.resolve().then(() => {
+        throw reason;
+      }),
       destroy: engine.destroy,
     }));
     render(<PdfPreview {...props} />);

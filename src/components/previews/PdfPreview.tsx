@@ -337,6 +337,19 @@ function usePageDrawing({ pdf, lib, pageNumber, zoom, width, goTo, host }: Drawi
   return { scale, failed };
 }
 
+/** A key handler for the page area that runs the action a key stands for. */
+function viewerKeyHandler(actions: Record<KeyAction, () => void>) {
+  return (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const el = event.currentTarget;
+    const action = keyAction(event.key, el.scrollWidth > el.clientWidth);
+    if (!action) return;
+    event.preventDefault();
+    actions[action]();
+  };
+}
+
 function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
   const total = pdf.numPages;
   const [pageNumber, setPageNumber] = useState(1);
@@ -378,47 +391,23 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
     setZoom(clampZoom(Math.round((shownScale + delta) / ZOOM_STEP) * ZOOM_STEP));
   };
 
-  const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const el = event.currentTarget;
-    const action = keyAction(event.key, el.scrollWidth > el.clientWidth);
-    if (!action) return;
-    event.preventDefault();
-    const actions = new Map<KeyAction, () => void>([
-      [
-        'next',
-        () => {
-          goTo(pageNumber + 1);
-        },
-      ],
-      [
-        'previous',
-        () => {
-          goTo(pageNumber - 1);
-        },
-      ],
-      [
-        'zoomIn',
-        () => {
-          zoomBy(ZOOM_STEP);
-        },
-      ],
-      [
-        'zoomOut',
-        () => {
-          zoomBy(-ZOOM_STEP);
-        },
-      ],
-      [
-        'fit',
-        () => {
-          setZoom('fit');
-        },
-      ],
-    ]);
-    actions.get(action)?.();
-  };
+  const onKeyDown = viewerKeyHandler({
+    next: () => {
+      goTo(pageNumber + 1);
+    },
+    previous: () => {
+      goTo(pageNumber - 1);
+    },
+    zoomIn: () => {
+      zoomBy(ZOOM_STEP);
+    },
+    zoomOut: () => {
+      zoomBy(-ZOOM_STEP);
+    },
+    fit: () => {
+      setZoom('fit');
+    },
+  });
 
   return (
     <div className="space-y-4">
