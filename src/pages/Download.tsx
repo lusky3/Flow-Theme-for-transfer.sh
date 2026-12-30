@@ -294,7 +294,8 @@ export function DownloadPage() {
 
     if (tooLarge) {
       let sizeLabel = formatBytes(size);
-      const cap = previewCap(kind) ?? MAX_TEXT_PREVIEW_BYTES;
+      // tooLarge means the viewer has a cap.
+      const cap = previewCap(kind) as number;
       let limitLabel = formatBytes(cap);
       if (sizeLabel === limitLabel) {
         // Rounding hid the difference ("1 MB, limit 1 MB"): show exact bytes.

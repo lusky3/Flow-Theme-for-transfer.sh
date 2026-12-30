@@ -267,4 +267,100 @@ describe('renderPage', () => {
     expect((canvas?.width ?? 0) * (canvas?.height ?? 0)).toBeLessThanOrEqual(4_000_000);
     vi.unstubAllGlobals();
   });
+
+  it('leaves out the links when the page was dropped while its text was being laid out', async () => {
+    const { pdf } = fake();
+    const abort = new AbortController();
+    const dropping = {
+      TextLayer: class {
+        render = () => {
+          abort.abort();
+          return Promise.resolve();
+        };
+      },
+    } as unknown as PdfLib;
+    const drawn = await renderPage({
+      ...base,
+      signal: abort.signal,
+      pdf,
+      lib: dropping,
+      pageNumber: 1,
+      zoom: 1,
+      width: 300,
+    });
+    expect(drawn?.element.querySelector('.pdf-link-layer')).toBeNull();
+  });
+
+  it('stops a drawing that takes too long and reports it', async () => {
+    vi.useFakeTimers();
+    const { pdf, lib, cancel } = fake(new Promise<void>(() => undefined));
+    const result = renderPage({ ...base, pdf, lib, pageNumber: 1, zoom: 1, width: 300 });
+    const caught = expect(result).rejects.toBeInstanceOf(TimeoutError);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await caught;
+    expect(cancel).toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('falls back to a ratio of 1 when the device reports none', async () => {
+    vi.stubGlobal('devicePixelRatio', 0);
+    const { pdf, lib, render } = fake();
+    await renderPage({ ...base, pdf, lib, pageNumber: 1, zoom: 1, width: 300 });
+    expect(render).toHaveBeenCalledWith(expect.objectContaining({ transform: undefined }));
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('inner links', () => {
+  const link = [{ subtype: 'Link', rect: [0, 0, 5, 5], dest: 'x' }];
+  const viewport = { transform: [1, 0, 0, 1, 0, 0] } as never;
+
+  async function clickWith(
+    resolved: unknown,
+    getPageIndex: () => Promise<number> = () => Promise.resolve(2)
+  ) {
+    const goTo = vi.fn();
+    const pdf = {
+      getDestination: () => Promise.resolve(resolved),
+      getPageIndex,
+    } as unknown as PdfDocument;
+    const layer = await buildLinks(pdf, page(link), viewport, goTo);
+    layer.querySelector('a')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return goTo;
+  }
+
+  it('turns to a page given as a number', async () => {
+    expect(await clickWith([4])).toHaveBeenCalledWith(5);
+  });
+
+  it('turns to the page of a reference', async () => {
+    expect(await clickWith([{ num: 1, gen: 0 }])).toHaveBeenCalledWith(3);
+  });
+
+  it.each([
+    ['a destination that is not a list', 'oops'],
+    ['a list that starts with nothing', [null]],
+  ])('does nothing for %s', async (_name, resolved) => {
+    expect(await clickWith(resolved)).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the page cannot be found', async () => {
+    const goTo = await clickWith([{ num: 1, gen: 0 }], () => Promise.reject(new Error('gone')));
+    expect(goTo).not.toHaveBeenCalled();
+  });
+
+  it('accepts a destination that is already a list', async () => {
+    const goTo = vi.fn();
+    const pdf = { getPageIndex: () => Promise.resolve(0) } as unknown as PdfDocument;
+    const layer = await buildLinks(
+      pdf,
+      page([{ subtype: 'Link', rect: [0, 0, 5, 5], dest: [{ num: 3, gen: 0 }] }]),
+      viewport,
+      goTo
+    );
+    layer.querySelector('a')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(goTo).toHaveBeenCalledWith(1);
+  });
 });

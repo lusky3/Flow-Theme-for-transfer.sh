@@ -58,7 +58,7 @@ export function safeLinkUrl(raw: unknown): string | null {
 }
 
 export function isPhone(): boolean {
-  return globalThis.matchMedia?.('(max-width: 640px), (pointer: coarse)').matches ?? false;
+  return globalThis.matchMedia?.('(max-width: 640px), (pointer: coarse)').matches === true;
 }
 
 interface Annotation {

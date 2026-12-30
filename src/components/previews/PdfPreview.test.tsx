@@ -15,6 +15,7 @@ vi.mock('../../lib/pdfEngine', () => ({
 
 vi.mock('../../lib/pdfRender', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/pdfRender')>()),
+  OPEN_TIMEOUT_MS: 30,
   renderPage: engine.renderPage,
 }));
 
@@ -79,7 +80,7 @@ describe('PdfPreview', () => {
     expect(screen.getByLabelText('Page number')).toHaveValue('1');
     expect(screen.getByText('of 3')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
-    expect(screen.getByText('125%')).toBeInTheDocument();
+    expect(await screen.findByText('125%')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'PDF: a.pdf, page 1 of 3' })).toHaveAttribute(
       'tabindex',
       '0'
@@ -406,5 +407,114 @@ describe('PdfPreview', () => {
       return Promise.resolve();
     });
     expect(screen.queryByText(/could not be drawn/)).toBeNull();
+  });
+
+  it('gives up on a PDF that takes too long to open and frees it', async () => {
+    serve();
+    engine.getDocument.mockImplementation(() => ({
+      promise: new Promise(() => undefined),
+      destroy: engine.destroy,
+    }));
+    render(<PdfPreview {...props} />);
+    expect(
+      await screen.findByText('Preview not available: the PDF took too long to open.')
+    ).toBeInTheDocument();
+    expect(engine.destroy).toHaveBeenCalled();
+  });
+
+  it('goes back a page with the button', async () => {
+    serve();
+    openWith({ numPages: 3 });
+    render(<PdfPreview {...props} />);
+    await screen.findByText('drawn page 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByText('drawn page 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect(await screen.findByText('drawn page 1')).toBeInTheDocument();
+  });
+
+  it('keeps the page number when the box is left without typing', async () => {
+    serve();
+    openWith({ numPages: 3 });
+    render(<PdfPreview {...props} />);
+    await screen.findByText('drawn page 1');
+    const box = screen.getByLabelText('Page number');
+    fireEvent.focus(box);
+    fireEvent.blur(box);
+    expect(box).toHaveValue('1');
+  });
+
+  it('ignores keys pressed inside the page itself', async () => {
+    serve();
+    openWith({ numPages: 3 });
+    render(<PdfPreview {...props} />);
+    await screen.findByText('drawn page 1');
+    const calls = engine.renderPage.mock.calls.length;
+    fireEvent.keyDown(screen.getByTestId('pdf-page-host'), { key: 'PageDown' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(engine.renderPage).toHaveBeenCalledTimes(calls);
+  });
+
+  it('keeps the old page on screen until the new one is drawn', async () => {
+    serve();
+    openWith({ numPages: 3 });
+    render(<PdfPreview {...props} />);
+    await screen.findByText('drawn page 1');
+    const gate: { release: (value: unknown) => void } = { release: () => undefined };
+    engine.renderPage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          gate.release = resolve;
+        })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => {
+      expect(engine.renderPage).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByText('drawn page 1')).toBeInTheDocument();
+    expect(engine.disposed).not.toHaveBeenCalled();
+    const element = document.createElement('div');
+    element.textContent = 'drawn page 2';
+    await act(() => {
+      gate.release({ element, scale: 1, dispose: engine.disposed });
+      return Promise.resolve();
+    });
+    expect(screen.queryByText('drawn page 1')).toBeNull();
+    expect(engine.disposed).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the card for a failure that is not an Error', async () => {
+    serve();
+    engine.getDocument.mockImplementation(() => ({
+      promise: Promise.reject('plain text'),
+      destroy: engine.destroy,
+    }));
+    render(<PdfPreview {...props} />);
+    expect(
+      await screen.findByText('Preview not available: the PDF viewer could not open this file.')
+    ).toBeInTheDocument();
+  });
+
+  it('shows nothing from a failed open after unmounting', async () => {
+    serve();
+    const gate: { fail: (error: unknown) => void } = { fail: () => undefined };
+    engine.getDocument.mockImplementation(() => ({
+      promise: new Promise((_resolve, reject) => {
+        gate.fail = reject;
+      }),
+      destroy: engine.destroy,
+    }));
+    const { unmount, container } = render(<PdfPreview {...props} />);
+    await waitFor(() => {
+      expect(engine.getDocument).toHaveBeenCalled();
+    });
+    unmount();
+    await act(() => {
+      gate.fail(new Error('late'));
+      return Promise.resolve();
+    });
+    expect(container).toBeEmptyDOMElement();
   });
 });

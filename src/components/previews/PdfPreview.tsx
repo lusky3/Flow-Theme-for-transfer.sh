@@ -124,10 +124,9 @@ function PdfDocumentView({ bytes, filename, contentType }: DocumentViewProps) {
 }
 
 /** The width available to a page, followed as the window or the container changes. */
-function useWidth(ref: React.RefObject<HTMLElement | null>): number {
+function useWidth(el: HTMLElement | null): number {
   const [width, setWidth] = useState(0);
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const measure = () => {
       // The padding of the scroller is not available to the page.
@@ -140,7 +139,7 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number {
     return () => {
       observer.disconnect();
     };
-  }, [ref]);
+  }, [el]);
   return width;
 }
 
@@ -286,8 +285,9 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [shownScale, setShownScale] = useState(1);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const host = useRef<HTMLDivElement>(null);
+  const shown = useRef<RenderedPage | null>(null);
   const width = useWidth(scroller);
 
   const goTo = useCallback(
@@ -297,12 +297,12 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
     [total]
   );
 
-  // Only the page on screen exists: a page that is left is freed, and the next one is drawn on demand.
+  // Only the page on screen exists. A new page is drawn off screen and swapped in, so the old one
+  // stays until then and is freed as it is replaced.
   useEffect(() => {
     const target = host.current;
     if (!target || width === 0) return;
     const abort = new AbortController();
-    let shown: RenderedPage | null = null;
     const fixed = zoom === 'fit' ? null : zoom;
     void renderPage({ pdf, lib, pageNumber, zoom: fixed, width, goTo, signal: abort.signal })
       .then((page) => {
@@ -311,8 +311,10 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
           page.dispose();
           return;
         }
-        shown = page;
+        const previous = shown.current;
+        shown.current = page;
         target.replaceChildren(page.element);
+        previous?.dispose();
         setShownScale(page.scale);
       })
       .catch(() => {
@@ -321,9 +323,17 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
       });
     return () => {
       abort.abort();
-      shown?.dispose();
     };
   }, [pdf, lib, pageNumber, zoom, width, goTo]);
+
+  // The page on screen is freed with the viewer.
+  useEffect(
+    () => () => {
+      shown.current?.dispose();
+      shown.current = null;
+    },
+    []
+  );
 
   if (failure) {
     return (
@@ -399,7 +409,7 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
       {/* A scrollable area has to take focus for the keyboard to scroll it and to turn pages. */}
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <section
-        ref={scroller}
+        ref={setScroller}
         aria-label={`PDF: ${filename}, page ${pageNumber} of ${total}`}
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
