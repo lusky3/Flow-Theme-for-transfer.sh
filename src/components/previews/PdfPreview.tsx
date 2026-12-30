@@ -337,8 +337,22 @@ function usePageDrawing({ pdf, lib, pageNumber, zoom, width, goTo, host }: Drawi
   return { scale, failed };
 }
 
+interface KeyControls {
+  readonly pageNumber: number;
+  readonly goTo: (pageNumber: number) => void;
+  readonly zoomBy: (delta: number) => void;
+  readonly setZoom: (zoom: Zoom) => void;
+}
+
 /** A key handler for the page area that runs the action a key stands for. */
-function viewerKeyHandler(actions: Record<KeyAction, () => void>) {
+function viewerKeyHandler({ pageNumber, goTo, zoomBy, setZoom }: KeyControls) {
+  const actions = new Map<KeyAction, () => void>([
+    ['next', () => goTo(pageNumber + 1)],
+    ['previous', () => goTo(pageNumber - 1)],
+    ['zoomIn', () => zoomBy(ZOOM_STEP)],
+    ['zoomOut', () => zoomBy(-ZOOM_STEP)],
+    ['fit', () => setZoom('fit')],
+  ]);
   return (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.target !== event.currentTarget) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -346,25 +360,56 @@ function viewerKeyHandler(actions: Record<KeyAction, () => void>) {
     const action = keyAction(event.key, el.scrollWidth > el.clientWidth);
     if (!action) return;
     event.preventDefault();
-    actions[action]();
+    actions.get(action)?.();
   };
 }
 
-function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
-  const total = pdf.numPages;
+interface PageAreaProps {
+  readonly label: string;
+  readonly scrollerRef: (element: HTMLElement | null) => void;
+  readonly hostRef: React.RefObject<HTMLDivElement | null>;
+  readonly onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
+}
+
+/** The scrolling area the page is drawn into. */
+function PdfPageArea({ label, scrollerRef, hostRef, onKeyDown }: PageAreaProps) {
+  return (
+    <>
+      {/* A scrollable area has to take focus for the keyboard to scroll it and to turn pages. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+      <section
+        ref={scrollerRef}
+        aria-label={label}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        className="overflow-auto bg-gray-100 dark:bg-gray-900 rounded-lg p-4 max-h-[75vh] min-h-[200px] focus-visible:outline-2 focus-visible:outline-blue-500"
+      >
+        <div ref={hostRef} data-testid="pdf-page-host" />
+      </section>
+    </>
+  );
+}
+
+/** Which page is shown and at what zoom. */
+function useViewPosition(total: number) {
   const [pageNumber, setPageNumber] = useState(1);
   const [zoom, setZoom] = useState<Zoom>('fit');
-  const [scroller, setScroller] = useState<HTMLElement | null>(null);
-  const host = useRef<HTMLDivElement>(null);
-  const width = useWidth(scroller);
-
   const goTo = useCallback(
     (n: number) => {
       setPageNumber(Math.min(total, Math.max(1, n)));
     },
     [total]
   );
+  return { pageNumber, goTo, zoom, setZoom };
+}
 
+function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
+  const total = pdf.numPages;
+  const { pageNumber, goTo, zoom, setZoom } = useViewPosition(total);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const width = useWidth(scroller);
   const { scale: shownScale, failed } = usePageDrawing({
     pdf,
     lib,
@@ -374,40 +419,16 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
     goTo,
     host,
   });
-  const failure = failed ? DRAW_FAILURE : null;
 
-  if (failure) {
-    return (
-      <GenericPreview
-        filename={filename}
-        contentType={contentType}
-        reason={failure.reason}
-        note={failure.note}
-      />
-    );
+  if (failed) {
+    return <GenericPreview filename={filename} contentType={contentType} {...DRAW_FAILURE} />;
   }
 
   const zoomBy = (delta: number) => {
     setZoom(clampZoom(Math.round((shownScale + delta) / ZOOM_STEP) * ZOOM_STEP));
   };
 
-  const onKeyDown = viewerKeyHandler({
-    next: () => {
-      goTo(pageNumber + 1);
-    },
-    previous: () => {
-      goTo(pageNumber - 1);
-    },
-    zoomIn: () => {
-      zoomBy(ZOOM_STEP);
-    },
-    zoomOut: () => {
-      zoomBy(-ZOOM_STEP);
-    },
-    fit: () => {
-      setZoom('fit');
-    },
-  });
+  const onKeyDown = viewerKeyHandler({ pageNumber, goTo, zoomBy, setZoom });
 
   return (
     <div className="space-y-4">
@@ -423,18 +444,12 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
         }}
       />
 
-      {/* A scrollable area has to take focus for the keyboard to scroll it and to turn pages. */}
-      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
-      <section
-        ref={setScroller}
-        aria-label={`PDF: ${filename}, page ${pageNumber} of ${total}`}
-        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-        tabIndex={0}
+      <PdfPageArea
+        label={`PDF: ${filename}, page ${pageNumber} of ${total}`}
+        scrollerRef={setScroller}
+        hostRef={host}
         onKeyDown={onKeyDown}
-        className="overflow-auto bg-gray-100 dark:bg-gray-900 rounded-lg p-4 max-h-[75vh] min-h-[200px] focus-visible:outline-2 focus-visible:outline-blue-500"
-      >
-        <div ref={host} data-testid="pdf-page-host" />
-      </section>
+      />
       <p className="sr-only" aria-live="polite">
         Page {pageNumber} of {total}
       </p>
