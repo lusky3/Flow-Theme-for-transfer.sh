@@ -9,6 +9,7 @@ const VideoViewer = lazy(VIEWERS.video.load);
 const AudioViewer = lazy(VIEWERS.audio.load);
 const CodeViewer = lazy(VIEWERS.code.load);
 const MarkdownViewer = lazy(VIEWERS.markdown.load);
+const PdfViewer = lazy(VIEWERS.pdf.load);
 
 interface BoundaryProps {
   readonly fallback: ReactNode;
@@ -45,6 +46,8 @@ function Viewer({ kind, ...props }: PreviewViewerProps) {
       return <CodeViewer {...props} />;
     case 'markdown':
       return <MarkdownViewer {...props} />;
+    case 'pdf':
+      return <PdfViewer {...props} />;
     default:
       return null;
   }

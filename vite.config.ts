@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 // transfer.sh picks a template by content type: download.image.html,
@@ -49,9 +50,42 @@ function transferShTemplates(): Plugin {
 
 const __dirname = import.meta.dirname;
 
+// PDF.js needs more than its library: a worker, character maps (CJK and other non-Latin fonts),
+// the standard fonts, colour profiles and WebAssembly image decoders. The server serves static
+// files only from /scripts/, /styles/, /images/, /fonts/ and /ico/, so they go to scripts/pdfjs/.
+// The worker is a module with a .js name so that any server types it as JavaScript.
+const PDFJS_DIR = resolve(__dirname, 'node_modules/pdfjs-dist');
+const PDFJS_FOLDERS = ['cmaps', 'standard_fonts', 'wasm', 'iccs'];
+
+function* filesIn(dir: string): Generator<string> {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) yield* filesIn(path);
+    else yield path;
+  }
+}
+
+function pdfjsAssets(): Plugin {
+  return {
+    name: 'pdfjs-assets',
+    generateBundle() {
+      const emit = (fileName: string, path: string) => {
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(path) });
+      };
+      emit('scripts/pdfjs/pdf.worker.min.js', join(PDFJS_DIR, 'legacy/build/pdf.worker.min.mjs'));
+      emit('scripts/pdfjs/LICENSE', join(PDFJS_DIR, 'LICENSE'));
+      for (const folder of PDFJS_FOLDERS) {
+        for (const path of filesIn(join(PDFJS_DIR, folder))) {
+          emit(`scripts/pdfjs/${path.slice(PDFJS_DIR.length + 1)}`, path);
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss(), transferShTemplates()],
+  plugins: [react(), tailwindcss(), transferShTemplates(), pdfjsAssets()],
   root: 'src',
   publicDir: '../public',
   resolve: {

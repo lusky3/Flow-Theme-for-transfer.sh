@@ -139,7 +139,7 @@ describe('lib edge cases', () => {
     expect(getExtension('a/b.TXT')).toBe('txt');
     expect(resolvePreviewKind({ filename: 'x', contentType: 'application/ld+json' })).toBe('code');
     expect(
-      resolvePreviewKind({ filename: 'x', contentType: 'application/pdf', previewType: 'sandbox' })
+      resolvePreviewKind({ filename: 'x', contentType: 'application/zip', previewType: 'sandbox' })
     ).toBe('generic');
   });
 });

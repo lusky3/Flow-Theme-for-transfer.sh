@@ -17,6 +17,7 @@ vi.mock('./registry', () => {
     video: { ...never, load: () => Promise.resolve({ default: () => <p>video viewer</p> }) },
     code: never,
     markdown: never,
+    pdf: never,
   };
   return {
     VIEWERS,

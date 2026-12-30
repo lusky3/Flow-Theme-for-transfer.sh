@@ -70,10 +70,10 @@ describe('a specific type wins over the name', () => {
     ['photo.png', 'image/png', 'image'],
     ['song.mp3', 'audio/mpeg', 'audio'],
     ['readme.txt', 'text/plain', 'code'],
-    ['doc.pdf', 'application/pdf', 'generic'],
+    ['doc.pdf', 'application/pdf', 'pdf'],
     ['archive.zip', 'application/zip', 'generic'],
     ['notes.mov', 'text/plain', 'code'],
-    ['clip.mp4', 'application/pdf', 'generic'],
+    ['clip.mp4', 'application/pdf', 'pdf'],
     ['photo.png', 'application/zip', 'generic'],
     ['mystery.bin', '', 'generic'],
   ]);
@@ -146,6 +146,37 @@ describe('.ts, .mts and .cts under the types hosts give them', () => {
     expect(kindOf('a.ts', 'text/plain', String(MAX_TEXT_PREVIEW_BYTES + 1))).toBe('code');
     expect(kindOf('a.js', 'text/vnd.trolltech.linguist', String(MAX_TEXT_PREVIEW_BYTES + 1))).toBe(
       'code'
+    );
+  });
+});
+
+describe('PDF files', () => {
+  const kind = (filename: string, contentType: string) =>
+    resolvePreviewKind({ filename, contentType, previewType: undefined });
+
+  it.each(['application/pdf', 'application/pdf; charset=binary', 'application/x-pdf'])(
+    'is recognised by type %j',
+    (type) => {
+      expect(kind('anything.bin', type)).toBe('pdf');
+    }
+  );
+
+  it.each(['', 'application/octet-stream', 'binary/octet-stream'])(
+    'is recognised by name when the type is %j',
+    (type) => {
+      expect(kind('report.pdf', type)).toBe('pdf');
+      expect(kind('REPORT.PDF', type)).toBe('pdf');
+    }
+  );
+
+  it('is not a PDF by name when the type says something else', () => {
+    expect(kind('notes.pdf', 'text/plain')).toBe('code');
+    expect(kind('picture.pdf', 'image/png')).toBe('image');
+  });
+
+  it('is never sniffed as text', () => {
+    expect(shouldSniffText({ filename: 'a.pdf', contentType: '', previewType: undefined })).toBe(
+      false
     );
   });
 });

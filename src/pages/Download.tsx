@@ -4,7 +4,7 @@ import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { SniffedPreview } from '../components/previews/SniffedPreview';
 import { PreviewViewer } from '../components/previews/PreviewViewer';
-import { isMultiRequest, overCap } from '../components/previews/registry';
+import { isMultiRequest, overCap, previewCap } from '../components/previews/registry';
 import { getConfig, type DownloadConfig } from '../types/config';
 import { useTheme } from '../hooks/useTheme';
 import { useDownloadLimits } from '../hooks/useDownloadLimits';
@@ -294,11 +294,12 @@ export function DownloadPage() {
 
     if (tooLarge) {
       let sizeLabel = formatBytes(size);
-      let limitLabel = formatBytes(MAX_TEXT_PREVIEW_BYTES);
+      const cap = previewCap(kind) ?? MAX_TEXT_PREVIEW_BYTES;
+      let limitLabel = formatBytes(cap);
       if (sizeLabel === limitLabel) {
         // Rounding hid the difference ("1 MB, limit 1 MB"): show exact bytes.
         sizeLabel = `${size.toLocaleString('en-US')} bytes`;
-        limitLabel = `${MAX_TEXT_PREVIEW_BYTES.toLocaleString('en-US')} bytes`;
+        limitLabel = `${cap.toLocaleString('en-US')} bytes`;
       }
       return (
         <output className="bg-gray-100 dark:bg-gray-900 rounded-lg p-8 text-center text-gray-600 dark:text-gray-400">

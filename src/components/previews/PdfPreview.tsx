@@ -1,0 +1,339 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
+import { useLoadBody } from '../../hooks/useLoadBody';
+import { loadPdfjs, documentOptions, type PdfDocument, type PdfLib } from '../../lib/pdfEngine';
+import {
+  MAX_PDF_PAGES,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  OPEN_TIMEOUT_MS,
+  TimeoutError,
+  ZOOM_STEP,
+  clampZoom,
+  renderPage,
+  withTimeout,
+  type RenderedPage,
+} from '../../lib/pdfRender';
+import { GenericPreview } from './GenericPreview';
+import { PreviewLoading } from './PreviewContainer';
+
+interface PdfPreviewProps {
+  readonly url: string;
+  readonly filename: string;
+  readonly contentType?: string;
+  readonly onGone?: () => void;
+}
+
+interface Failure {
+  readonly reason: string;
+  readonly note?: string;
+}
+
+type Opened =
+  | { readonly status: 'opening' }
+  | { readonly status: 'ready'; readonly pdf: PdfDocument; readonly lib: PdfLib }
+  | ({ readonly status: 'failed' } & Failure);
+
+const PASSWORD_FAILURE: Failure = {
+  reason: 'this PDF is protected with its own password.',
+  note: 'This PDF needs a password. Download it to open it.',
+};
+
+function describeOpenError(error: unknown): Failure {
+  const name = error instanceof Error ? error.name : '';
+  if (name === 'PasswordException') return PASSWORD_FAILURE;
+  if (error instanceof TimeoutError) return { reason: 'the PDF took too long to open.' };
+  if (name === 'InvalidPDFException' || name === 'FormatError') {
+    return { reason: 'the file is damaged or is not a PDF.' };
+  }
+  return { reason: 'the PDF viewer could not open this file.' };
+}
+
+/** Opens the document from bytes already in the page. PDF.js is never given the address. */
+function useOpenedPdf(bytes: Uint8Array): Opened {
+  const [opened, setOpened] = useState<{ bytes: Uint8Array; state: Opened } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let task: { destroy: () => Promise<void> } | null = null;
+    const settle = (state: Opened) => {
+      if (!cancelled) setOpened({ bytes, state });
+    };
+    void (async () => {
+      try {
+        const lib = await loadPdfjs();
+        // PDF.js may hand the buffer to its worker and empty it: give it a copy.
+        const loading = lib.getDocument(documentOptions(bytes.slice()));
+        task = loading;
+        const pdf = await withTimeout(loading.promise, OPEN_TIMEOUT_MS, () => {
+          void loading.destroy();
+        });
+        if (pdf.numPages > MAX_PDF_PAGES) {
+          void loading.destroy();
+          settle({
+            status: 'failed',
+            reason: `the PDF has more than ${MAX_PDF_PAGES.toLocaleString('en-US')} pages.`,
+          });
+        } else {
+          settle({ status: 'ready', pdf, lib });
+        }
+      } catch (error) {
+        settle({ status: 'failed', ...describeOpenError(error) });
+      }
+    })();
+    return () => {
+      cancelled = true;
+      void task?.destroy();
+    };
+  }, [bytes]);
+
+  return opened?.bytes === bytes ? opened.state : { status: 'opening' };
+}
+
+export function PdfPreview({ url, filename, contentType = '', onGone }: PdfPreviewProps) {
+  const body = useLoadBody(url, 'bytes', onGone);
+  if (body.status === 'loading') return <PreviewLoading />;
+  if (body.status === 'failed') {
+    return <GenericPreview filename={filename} contentType={contentType} reason={body.reason} />;
+  }
+  return <PdfDocumentView bytes={body.data} filename={filename} contentType={contentType} />;
+}
+
+interface DocumentViewProps {
+  readonly bytes: Uint8Array;
+  readonly filename: string;
+  readonly contentType: string;
+}
+
+function PdfDocumentView({ bytes, filename, contentType }: DocumentViewProps) {
+  const opened = useOpenedPdf(bytes);
+  if (opened.status === 'opening') return <PreviewLoading />;
+  if (opened.status === 'failed') {
+    return (
+      <GenericPreview
+        filename={filename}
+        contentType={contentType}
+        reason={opened.reason}
+        note={opened.note}
+      />
+    );
+  }
+  return (
+    <PdfPages pdf={opened.pdf} lib={opened.lib} filename={filename} contentType={contentType} />
+  );
+}
+
+/** The width available to a page, followed as the window or the container changes. */
+function useWidth(ref: React.RefObject<HTMLElement | null>): number {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      // The padding of the scroller is not available to the page.
+      setWidth(Math.max(0, Math.floor(el.clientWidth - 32)));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, [ref]);
+  return width;
+}
+
+interface PagesProps {
+  readonly pdf: PdfDocument;
+  readonly lib: PdfLib;
+  readonly filename: string;
+  readonly contentType: string;
+}
+
+type Zoom = number | 'fit';
+
+function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
+  const total = pdf.numPages;
+  const [pageNumber, setPageNumber] = useState(1);
+  const [zoom, setZoom] = useState<Zoom>('fit');
+  const [shownScale, setShownScale] = useState(1);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const width = useWidth(scroller);
+
+  const goTo = useCallback(
+    (n: number) => {
+      setPageNumber(Math.min(total, Math.max(1, n)));
+    },
+    [total]
+  );
+
+  // Only the page on screen exists: a page that is left is freed, and the next one is drawn on demand.
+  useEffect(() => {
+    const target = host.current;
+    if (!target || width === 0) return;
+    const abort = new AbortController();
+    let shown: RenderedPage | null = null;
+    const fixed = zoom === 'fit' ? null : zoom;
+    void renderPage({ pdf, lib, pageNumber, zoom: fixed, width, goTo, signal: abort.signal })
+      .then((page) => {
+        if (!page) return;
+        if (abort.signal.aborted) {
+          page.dispose();
+          return;
+        }
+        shown = page;
+        target.replaceChildren(page.element);
+        setShownScale(page.scale);
+      })
+      .catch(() => {
+        if (abort.signal.aborted) return;
+        setFailure({ reason: 'the page could not be drawn.' });
+      });
+    return () => {
+      abort.abort();
+      shown?.dispose();
+    };
+  }, [pdf, lib, pageNumber, zoom, width, goTo]);
+
+  if (failure) {
+    return (
+      <GenericPreview
+        filename={filename}
+        contentType={contentType}
+        reason={failure.reason}
+        note={failure.note}
+      />
+    );
+  }
+
+  const zoomBy = (delta: number) => {
+    setZoom(clampZoom(Math.round((shownScale + delta) / ZOOM_STEP) * ZOOM_STEP));
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    const el = event.currentTarget;
+    const sideways = el.scrollWidth > el.clientWidth;
+    const keys: Record<string, () => void> = {
+      PageDown: () => goTo(pageNumber + 1),
+      PageUp: () => goTo(pageNumber - 1),
+      '+': () => zoomBy(ZOOM_STEP),
+      '=': () => zoomBy(ZOOM_STEP),
+      '-': () => zoomBy(-ZOOM_STEP),
+      '0': () => setZoom('fit'),
+    };
+    if (!sideways) {
+      keys.ArrowRight = keys.PageDown;
+      keys.ArrowLeft = keys.PageUp;
+    }
+    const action = keys[event.key];
+    if (!action || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    action();
+  };
+
+  const commitDraft = () => {
+    const n = Number.parseInt(draft ?? '', 10);
+    if (Number.isFinite(n)) goTo(n);
+    setDraft(null);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="PDF controls">
+        <button
+          type="button"
+          onClick={() => goTo(pageNumber - 1)}
+          disabled={pageNumber <= 1}
+          className="btn btn-ghost p-2"
+          title="Previous page"
+          aria-label="Previous page"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <div className="flex items-center gap-1 text-sm text-gray-600 dark:text-gray-300">
+          <input
+            aria-label="Page number"
+            type="text"
+            inputMode="numeric"
+            value={draft ?? String(pageNumber)}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commitDraft}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitDraft();
+            }}
+            className="w-14 px-2 py-1 text-center border border-gray-300 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800"
+          />
+          <span>of {total}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => goTo(pageNumber + 1)}
+          disabled={pageNumber >= total}
+          className="btn btn-ghost p-2"
+          title="Next page"
+          aria-label="Next page"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+        <span
+          className="mx-1 h-5 border-l border-gray-300 dark:border-gray-700"
+          aria-hidden="true"
+        />
+        <button
+          type="button"
+          onClick={() => zoomBy(-ZOOM_STEP)}
+          disabled={shownScale <= MIN_ZOOM}
+          className="btn btn-ghost p-2"
+          title="Zoom out"
+          aria-label="Zoom out"
+        >
+          <ZoomOut className="w-4 h-4" />
+        </button>
+        <span className="text-sm text-gray-500 dark:text-gray-400" aria-live="polite">
+          {Math.round(shownScale * 100)}%
+        </span>
+        <button
+          type="button"
+          onClick={() => zoomBy(ZOOM_STEP)}
+          disabled={shownScale >= MAX_ZOOM}
+          className="btn btn-ghost p-2"
+          title="Zoom in"
+          aria-label="Zoom in"
+        >
+          <ZoomIn className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom('fit')}
+          aria-pressed={zoom === 'fit'}
+          className="btn btn-ghost p-2"
+          title="Fit to width"
+          aria-label="Fit to width"
+        >
+          <Maximize2 className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* A scrollable area has to take focus for the keyboard to scroll it and to turn pages. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+      <section
+        ref={scroller}
+        aria-label={`PDF: ${filename}, page ${pageNumber} of ${total}`}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        className="overflow-auto bg-gray-100 dark:bg-gray-900 rounded-lg p-4 max-h-[75vh] min-h-[200px] focus-visible:outline-2 focus-visible:outline-blue-500"
+      >
+        <div ref={host} data-testid="pdf-page-host" />
+      </section>
+      <p className="sr-only" aria-live="polite">
+        Page {pageNumber} of {total}
+      </p>
+    </div>
+  );
+}

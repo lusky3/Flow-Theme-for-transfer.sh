@@ -33,7 +33,7 @@ Modern web frontend for [transfer.sh](https://github.com/dutchcoders/transfer.sh
 - Expiry and download limit options for uploads, and what is left shown on the download page
 - Optional password for uploads (server-side encryption), with in-browser decrypt on the download page
 - Dark / Light / System theme support
-- File previews (images, video, audio, code and config files with syntax highlighting, markdown), recognised by content type or, when the server sends none, by file name
+- File previews (images, video, audio, code and config files with syntax highlighting, markdown, PDF), recognised by content type or, when the server sends none, by file name
 - Mobile responsive design
 - CLI usage examples
 
@@ -44,6 +44,7 @@ transfer.sh ignores the type you upload with and picks one from the file extensi
 - **Images, video and audio** by extension when there is no type, for example `.mov`, `.mkv`, `.avi`, `.m4v`, `.aac`, `.heic`, `.jxl`. When the browser cannot show or play a file (TIFF or PSD in Chromium, AVI) or it fails to load, the page shows the "Preview not available" card with a short reason, and does not fetch the file again.
 - **Markdown** (`.md`, `.markdown`).
 - **Source and text** as highlighted source: common languages, config files (`.env`, `.ini`, `.cfg`, `.properties`, `.toml`, `.tf`, `.proto`, `.graphql`), data and logs (`.jsonl`, `.csv`, `.tsv`, `.log`, `.srt`, `.gpx`), notebooks (`.ipynb`), documents such as `.tex` and `.adoc`, and dotfiles such as `.gitignore` and `.bashrc`. `.ts`, `.mts` and `.cts` files that the server types as video are shown as code up to 1 MB and as video above that.
+- **PDF** files up to 25 MB, by type or by `.pdf` name, shown one page at a time with previous and next, page number and count, zoom and fit to width (keys: Page Up and Page Down, `+`, `-`, `0`). The file is fetched once and handed to [PDF.js](https://mozilla.github.io/pdf.js/) as bytes, so a file with a download limit uses one download. Scripts, forms and eval are off, only `http`, `https` and `mailto` links work (they open in a new tab), and text can be selected. A PDF with its own password, a damaged one or one over the limits shows the "Preview not available" card. PDF.js (Apache-2.0, legacy build, version pinned) loads only when a PDF is opened. Its worker, character maps, standard fonts, colour profiles and WebAssembly decoders ship in `scripts/pdfjs/` with their licences, about 4.7 MB of the build, 1.2 MB of it character maps; delete `scripts/pdfjs/cmaps/` if you do not need CJK and other non-Latin PDF fonts.
 - **Unknown extensions** with no useful type are read once and shown as text only when the whole file, up to 1 MB, is valid UTF-8 without control bytes. Known binary extensions (archives, executables, documents, fonts) are never read.
 - Colouring for 17 more languages (Ruby, Java, C#, PHP, Scala, Bash, PowerShell, SCSS, Less, TOML, Docker, Makefile, diff, INI, Lua, Perl, R) is loaded on demand from `scripts/`, together with the viewers themselves, so a page only downloads the code for the kind of file it shows. If a viewer fails to load or throws, the card is shown instead; if only a colouring grammar fails to load, the source stays on screen as plain text.
 

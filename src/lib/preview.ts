@@ -1,9 +1,12 @@
 import type { DownloadConfig } from '../types/config';
 
-export type PreviewKind = 'image' | 'video' | 'audio' | 'markdown' | 'code' | 'generic';
+export type PreviewKind = 'image' | 'video' | 'audio' | 'markdown' | 'code' | 'pdf' | 'generic';
 
 /** Text previews are fetched into the page, so cap the size. */
 export const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
+
+/** A PDF is loaded into the page and drawn by a script, so cap the size. */
+export const MAX_PDF_PREVIEW_BYTES = 25 * 1024 * 1024;
 
 const words = (list: string) => new Set(list.split(/\s+/).filter(Boolean));
 
@@ -113,6 +116,12 @@ function typeMediaKind(type: string): PreviewKind | null {
   return null;
 }
 
+/** A PDF, by type, or by name when the type is empty or generic. */
+function isPdf(type: string, ext: string): boolean {
+  if (isUntrusted(type)) return ext === 'pdf';
+  return type === 'application/pdf' || type === 'application/x-pdf';
+}
+
 function isMarkdown(type: string, ext: string): boolean {
   return type === 'text/markdown' || type === 'text/x-markdown' || ['md', 'markdown'].includes(ext);
 }
@@ -156,7 +165,9 @@ export function resolvePreviewKind(config: PreviewInput): PreviewKind {
   if (TS_EXTENSIONS.has(ext) && isTransportStreamType(type, ext)) {
     return transportStreamKind(config.contentLength);
   }
-  return mediaKind(type, ext) ?? textKind(type, ext);
+  const media = mediaKind(type, ext);
+  if (media) return media;
+  return isPdf(type, ext) ? 'pdf' : textKind(type, ext);
 }
 
 /**

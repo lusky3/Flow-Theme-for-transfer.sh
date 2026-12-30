@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { MAX_TEXT_PREVIEW_BYTES, type PreviewKind } from '../../lib/preview';
+import { MAX_PDF_PREVIEW_BYTES, MAX_TEXT_PREVIEW_BYTES, type PreviewKind } from '../../lib/preview';
 
 /** What every viewer is given. A viewer reads only the props it needs. */
 export interface ViewerProps {
@@ -52,12 +52,22 @@ export const VIEWERS: Record<Exclude<PreviewKind, 'generic'>, ViewerSpec> = {
     maxBytes: MAX_TEXT_PREVIEW_BYTES,
     multiRequest: false,
   },
+  pdf: {
+    load: () => import('./PdfPreview').then((m) => ({ default: m.PdfPreview })),
+    maxBytes: MAX_PDF_PREVIEW_BYTES,
+    multiRequest: false,
+  },
 };
 
 const BY_KIND = new Map<string, ViewerSpec>(Object.entries(VIEWERS));
 
 export function viewerFor(kind: PreviewKind): ViewerSpec | null {
   return BY_KIND.get(kind) ?? null;
+}
+
+/** The largest file the kind's viewer is offered, or null when it has no cap. */
+export function previewCap(kind: PreviewKind): number | null {
+  return viewerFor(kind)?.maxBytes ?? null;
 }
 
 /** True when a file of this size is over the viewer's cap. */
