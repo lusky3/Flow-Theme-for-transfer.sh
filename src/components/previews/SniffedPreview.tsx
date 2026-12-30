@@ -49,7 +49,9 @@ function cardReason(result: Sniffed): string | undefined {
 export function SniffedPreview({ url, filename, contentType, onPgp, onGone }: SniffedPreviewProps) {
   const [result, setResult] = useState<Sniffed | null>(null);
   const onGoneRef = useRef(onGone);
-  onGoneRef.current = onGone;
+  useEffect(() => {
+    onGoneRef.current = onGone;
+  });
   useReportPgp(result?.url === url ? result.text : null, onPgp);
 
   useEffect(() => {

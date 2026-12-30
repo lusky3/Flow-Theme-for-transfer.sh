@@ -36,26 +36,23 @@ async function upload(base, name, body, headers = {}) {
   return { url: (await res.text()).trim(), deleteUrl: res.headers.get('x-url-delete') };
 }
 
-async function newPage() {
+async function newPage(fileUrl) {
   const context = await browser.newContext();
   const page = await context.newPage();
   const errors = [];
   const dialogs = [];
-  const gets = [];
-  const heads = [];
+  // The method of every request for the file itself, in order. Every GET is a download the server
+  // counts; a media element may repeat its own GET in some browsers, the page must not.
+  const events = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('dialog', (d) => {
     dialogs.push(d.message());
     void d.dismiss();
   });
-  // Requests for the file itself, other than the page: every GET is a download the server counts.
   page.on('request', (r) => {
-    if (r.isNavigationRequest()) return;
-    if (r.method() === 'GET' && r.resourceType() !== 'script' && r.resourceType() !== 'stylesheet')
-      gets.push(r.url());
-    if (r.method() === 'HEAD') heads.push(r.url());
+    if (!r.isNavigationRequest() && r.url() === fileUrl) events.push(r.method());
   });
-  return { page, context, errors, dialogs, gets, heads };
+  return { page, context, errors, dialogs, events };
 }
 
 const FILES = [
@@ -76,11 +73,19 @@ const FILES = [
   ],
 ];
 
+/** The failure HEAD is the second HEAD (the first reads the limits): no GET may follow it. */
+function assertNoRequestAfterFailure(events, kind) {
+  const failure = events.indexOf('HEAD', events.indexOf('HEAD') + 1);
+  assert.ok(failure > 0, `the failure HEAD was sent: ${events}`);
+  assert.ok(!events.slice(failure).includes('GET'), `no GET after the failure: ${events}`);
+  if (kind === 'image') assert.equal(events.filter((m) => m === 'GET').length, 1, `${events}`);
+}
+
 describe('a failed request is not blamed on the file format', () => {
   for (const [kind, name, body, type, formatMessage] of FILES) {
     test(`${kind}: deleted after the page loaded, before the preview is requested`, async () => {
       const { url, deleteUrl } = await upload(BASE, name, body, { 'Content-Type': type });
-      const { page, context, errors, gets, heads } = await newPage();
+      const { page, context, errors, events } = await newPage(url);
       let deleted = false;
       // The page asks for its limits first. Answer it truthfully, then delete the file, so the
       // preview request that follows is the first to find it gone.
@@ -102,15 +107,19 @@ describe('a failed request is not blamed on the file format', () => {
         .getByTestId('limits-notice')
         .getByText(/This file is no longer available/)
         .waitFor({ timeout: 15000 });
-      assert.equal(gets.length, 1, `one GET of the file: ${gets}`);
-      assert.equal(heads.length, 3, `the limits HEAD, the failure HEAD and the refresh: ${heads}`);
+      assertNoRequestAfterFailure(events, kind);
+      assert.equal(
+        events.filter((m) => m === 'HEAD').length,
+        3,
+        `limits, failure, refresh: ${events}`
+      );
       assert.deepEqual(errors, []);
       await context.close();
     });
 
     test(`${kind}: a 500 says the file could not be loaded`, async () => {
       const { url } = await upload(BASE, name, body, { 'Content-Type': type });
-      const { page, context, errors, gets } = await newPage();
+      const { page, context, errors, events } = await newPage(url);
       let first = true;
       await page.route(url, (route) => {
         if (route.request().resourceType() === 'document') return route.continue();
@@ -125,14 +134,14 @@ describe('a failed request is not blamed on the file format', () => {
         timeout: 15000,
       });
       assert.equal(await page.getByText(formatMessage).count(), 0);
-      assert.equal(gets.length, 1, `one GET of the file: ${gets}`);
+      assertNoRequestAfterFailure(events, kind);
       assert.deepEqual(errors, []);
       await context.close();
     });
 
     test(`${kind}: a dropped connection says the file could not be loaded`, async () => {
       const { url } = await upload(BASE, name, body, { 'Content-Type': type });
-      const { page, context, gets } = await newPage();
+      const { page, context, events } = await newPage(url);
       let first = true;
       await page.route(url, (route) => {
         if (route.request().resourceType() === 'document') return route.continue();
@@ -146,7 +155,7 @@ describe('a failed request is not blamed on the file format', () => {
       await page.getByText(/Preview not available: the file could not be loaded/).waitFor({
         timeout: 15000,
       });
-      assert.equal(gets.length, 1, `one GET of the file: ${gets}`);
+      assertNoRequestAfterFailure(events, kind);
       await context.close();
     });
   }

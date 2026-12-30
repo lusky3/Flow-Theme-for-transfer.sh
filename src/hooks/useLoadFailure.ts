@@ -35,7 +35,9 @@ export function useLoadFailure(url: string, formatReason: string, onGone?: () =>
   const [settled, setSettled] = useState<Settled | null>(null);
   const [errored, setErrored] = useState<string | null>(null);
   const goneRef = useRef(onGone);
-  goneRef.current = onGone;
+  useEffect(() => {
+    goneRef.current = onGone;
+  });
 
   const onError = useCallback(() => {
     setErrored(url);
@@ -43,10 +45,8 @@ export function useLoadFailure(url: string, formatReason: string, onGone?: () =>
 
   useEffect(() => {
     if (errored !== url) return;
-    if (url.startsWith('blob:')) {
-      setSettled({ url, cause: 'format' });
-      return;
-    }
+    // A blob: URL cannot be probed: it is explained below without a request.
+    if (url.startsWith('blob:')) return;
     const controller = new AbortController();
     void probe(url, controller.signal).then((cause) => {
       if (controller.signal.aborted) return;
@@ -59,7 +59,8 @@ export function useLoadFailure(url: string, formatReason: string, onGone?: () =>
   }, [errored, url]);
 
   let reason: string | null = null;
-  if (settled?.url === url) {
+  if (errored === url && url.startsWith('blob:')) reason = formatReason;
+  else if (settled?.url === url) {
     if (settled.cause === 'gone') reason = GONE_REASON;
     else reason = settled.cause === 'unreachable' ? UNREACHABLE_REASON : formatReason;
   }
