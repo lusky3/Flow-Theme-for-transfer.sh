@@ -1,0 +1,126 @@
+import { describe, it, expect } from 'vitest';
+import { MAX_TEXT_PREVIEW_BYTES, resolvePreviewKind, shouldSniffText } from './preview';
+import type { PreviewKind } from './preview';
+
+type Row = [filename: string, contentType: string, kind: PreviewKind];
+
+const kindOf = (filename: string, contentType: string, contentLength = '100') =>
+  resolvePreviewKind({ filename, contentType, contentLength });
+
+function check(rows: Row[]) {
+  it.each(rows)('%s with type %j is %s', (filename, contentType, kind) => {
+    expect(kindOf(filename, contentType)).toBe(kind);
+  });
+}
+
+describe('kind from file name when the server sends no type', () => {
+  // A server with no type list: these arrive with an empty type.
+  check([
+    ['clip.mov', '', 'video'],
+    ['clip.mkv', '', 'video'],
+    ['clip.avi', '', 'video'],
+    ['clip.m4v', '', 'video'],
+    ['song.aac', '', 'audio'],
+    ['photo.heic', '', 'image'],
+    ['photo.jxl', '', 'image'],
+    ['scan.tiff', '', 'image'],
+    ['table.tsv', '', 'code'],
+    ['notes.md', '', 'markdown'],
+    ['clip.MOV', 'application/octet-stream', 'video'],
+    ['clip.mov', 'binary/octet-stream', 'video'],
+  ]);
+});
+
+describe('kind for the official Docker image type list', () => {
+  // The image knows few types, so these arrive empty and need their name.
+  check([
+    ['book.ipynb', '', 'code'],
+    ['track.gpx', '', 'code'],
+    ['paper.tex', '', 'code'],
+    ['build.gradle', '', 'code'],
+    ['app.ex', '', 'code'],
+    ['Main.hs', '', 'code'],
+  ]);
+});
+
+describe('kind on every setup', () => {
+  check([
+    ['.env', '', 'code'],
+    ['.gitignore', '', 'code'],
+    ['data.jsonl', '', 'code'],
+    ['movie.srt', '', 'code'],
+    ['movie.srt', 'application/x-subrip', 'code'],
+    ['main.tf', '', 'code'],
+    ['api.proto', '', 'code'],
+    ['schema.graphql', '', 'code'],
+    ['app.properties', '', 'code'],
+    ['app.cfg', '', 'code'],
+    ['guide.adoc', '', 'code'],
+    ['main.dart', '', 'code'],
+    ['main.dart', 'application/vnd.dart', 'code'],
+    ['.bashrc', '', 'code'],
+    ['Dockerfile', '', 'code'],
+    ['Makefile', 'application/octet-stream', 'code'],
+  ]);
+});
+
+describe('a specific type wins over the name', () => {
+  check([
+    ['clip.mov', 'video/quicktime', 'video'],
+    ['photo.png', 'image/png', 'image'],
+    ['song.mp3', 'audio/mpeg', 'audio'],
+    ['readme.txt', 'text/plain', 'code'],
+    ['doc.pdf', 'application/pdf', 'generic'],
+    ['archive.zip', 'application/zip', 'generic'],
+    ['notes.mov', 'text/plain', 'code'],
+    ['clip.mp4', 'application/pdf', 'generic'],
+    ['photo.png', 'application/zip', 'generic'],
+    ['mystery.bin', '', 'generic'],
+  ]);
+});
+
+describe('TypeScript files typed as transport streams', () => {
+  it.each(['a.ts', 'a.mts', 'a.cts'])('%s is code up to the cap and video above it', (name) => {
+    expect(kindOf(name, 'video/mp2t', String(MAX_TEXT_PREVIEW_BYTES))).toBe('code');
+    expect(kindOf(name, 'video/mp2t', String(MAX_TEXT_PREVIEW_BYTES + 1))).toBe('video');
+  });
+
+  it('keeps a transport stream with another name a video', () => {
+    expect(kindOf('clip.m2ts', 'video/mp2t', '1')).toBe('video');
+    expect(kindOf('clip.mpg', 'video/mpeg')).toBe('video');
+  });
+
+  it('treats a missing length as small', () => {
+    expect(resolvePreviewKind({ filename: 'a.ts', contentType: 'video/mp2t' })).toBe('code');
+  });
+
+  it('is plain code with no type', () => {
+    expect(kindOf('a.ts', '')).toBe('code');
+    expect(kindOf('a.mts', '')).toBe('code');
+  });
+});
+
+const sniff = (filename: string, contentType: string) => shouldSniffText({ filename, contentType });
+
+describe('sniffing unknown extensions', () => {
+  it('sniffs an unknown extension with an unknown type', () => {
+    expect(sniff('data.xyz', '')).toBe(true);
+    expect(sniff('data.xyz', 'application/octet-stream')).toBe(true);
+    expect(sniff('data.xyz', 'application/x-subrip')).toBe(true);
+    expect(sniff('NOTES', '')).toBe(true);
+  });
+
+  it('does not sniff what is known', () => {
+    expect(sniff('data.xyz', 'application/zip')).toBe(false);
+    expect(sniff('a.py', '')).toBe(false);
+    expect(sniff('a.mov', '')).toBe(false);
+  });
+
+  it.each(['a.zip', 'a.tar', 'a.gz', 'a.exe', 'a.pdf', 'a.docx', 'a.woff2', 'a.sqlite', 'a.iso'])(
+    'does not sniff the binary file %s',
+    (name) => {
+      expect(sniff(name, '')).toBe(false);
+      expect(sniff(name, 'application/octet-stream')).toBe(false);
+    }
+  );
+});

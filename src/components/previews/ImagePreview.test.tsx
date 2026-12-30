@@ -81,4 +81,13 @@ describe('ImagePreview', () => {
 
     expect(img).toHaveStyle({ transform: 'scale(1) rotate(0deg)' });
   });
+
+  it('shows the card with a reason when the browser cannot show the file', () => {
+    const { container } = render(<ImagePreview url="/a.tiff" filename="a.tiff" />);
+    fireEvent.error(container.querySelector('img') as Element);
+    expect(
+      screen.getByText(/Preview not available: this browser cannot .* image format/)
+    ).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
+  });
 });

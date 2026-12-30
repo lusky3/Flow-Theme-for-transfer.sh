@@ -5,59 +5,39 @@ export type PreviewKind = 'image' | 'video' | 'audio' | 'markdown' | 'code' | 'g
 /** Text previews are fetched into the page, so cap the size. */
 export const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
 
-const CODE_EXTENSIONS = new Set([
-  'js',
-  'mjs',
-  'cjs',
-  'jsx',
-  'ts',
-  'tsx',
-  'py',
-  'rb',
-  'go',
-  'rs',
-  'java',
-  'c',
-  'cpp',
-  'cc',
-  'h',
-  'hpp',
-  'cs',
-  'php',
-  'swift',
-  'kt',
-  'scala',
-  'sh',
-  'bash',
-  'zsh',
-  'fish',
-  'ps1',
-  'sql',
-  'html',
-  'htm',
-  'css',
-  'scss',
-  'less',
-  'json',
-  'xml',
-  'yaml',
-  'yml',
-  'toml',
-  'ini',
-  'conf',
-  'log',
-  'txt',
-  'csv',
-  'dockerfile',
-  'makefile',
-  'lua',
-  'pl',
-  'r',
-  'diff',
-  'patch',
-  'svelte',
-  'vue',
-]);
+const words = (list: string) => new Set(list.split(/\s+/).filter(Boolean));
+
+/**
+ * Names (the extension, or the whole name for files such as `Makefile` and
+ * dotfiles such as `.bashrc`, which have no extension) shown as source text.
+ */
+const CODE_EXTENSIONS = words(`
+  js mjs cjs jsx ts mts cts tsx py pyw pyi rb go rs java c cpp cc cxx h hpp hh hxx cs php swift
+  kt kts scala sbt sh bash zsh fish ksh ps1 psm1 bat cmd sql html htm xhtml css scss sass less
+  json jsonc json5 jsonl ndjson geojson webmanifest ipynb xml xsd xsl xslt plist gpx kml rss atom
+  yaml yml toml ini cfg conf config properties env log txt text csv tsv diff patch svelte vue astro
+  dockerfile makefile mk cmake gradle groovy gvy dart ex exs erl hrl hs lhs elm clj cljs cljc edn
+  lisp scm rkt ml mli fs fsx fsi vb nim zig jl lua pl pm t r rmd tcl vim el asm s v sv vhd vhdl
+  tf tfvars hcl proto graphql gql sol tex sty cls bib srt vtt ass ssa sub adoc asciidoc rst org
+  textile nix tsv gitignore gitattributes gitmodules dockerignore npmignore editorconfig npmrc
+  nvmrc prettierrc eslintrc babelrc browserslistrc bashrc zshrc profile bash_profile zprofile
+  inputrc vimrc gemfile rakefile procfile vagrantfile justfile brewfile podfile cartfile
+  lock sum mod ignore
+`);
+
+/** Extensions that are never text, so their bytes are not worth sniffing. */
+const BINARY_EXTENSIONS = words(`
+  zip tar gz tgz bz2 tbz xz txz zst lz lzma 7z rar cab iso img dmg pkg deb rpm apk ipa msi exe dll
+  so dylib bin dat o a obj class jar war ear pyc pyo wasm pdf doc docx xls xlsx ppt pptx odt ods odp
+  pages numbers key epub mobi woff woff2 ttf otf eot sqlite sqlite3 db mdb accdb psd ai sketch blend
+  fbx stl glb torrent pak vmdk vdi qcow2 pcap
+`);
+
+const IMAGE_EXTENSIONS = words(
+  'png jpg jpeg jpe jfif gif webp avif bmp ico cur svg tif tiff heic heif jxl psd'
+);
+const VIDEO_EXTENSIONS = words('mp4 m4v mov mkv webm avi ogv mpg mpeg wmv flv 3gp 3g2 m2ts');
+const AUDIO_EXTENSIONS = words('mp3 wav ogg oga opus flac aac m4a weba wma aiff aif mid midi');
 
 const CODE_CONTENT_TYPES = [
   'application/json',
@@ -78,13 +58,41 @@ export function getExtension(filename: string): string {
   return dot === -1 ? base.toLowerCase() : base.slice(dot + 1).toLowerCase();
 }
 
+const UNKNOWN_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
+
+/**
+ * Types the server hands out for the wrong reason: Go reads the host's own
+ * type list, which names `.dart` and `.srt` files after unrelated formats.
+ * They say nothing about the content, so the file name decides.
+ */
+const MISLEADING_TYPES = new Set(['application/vnd.dart', 'application/x-subrip']);
+
+/** TypeScript files that hosts also list as MPEG transport streams. */
+const TS_EXTENSIONS = new Set(['ts', 'mts', 'cts']);
+
+function baseType(contentType: string | undefined): string {
+  return (contentType || '').split(';')[0].trim().toLowerCase();
+}
+
+/** True when the content type says nothing useful and the file name has to decide. */
+function isUntrusted(type: string): boolean {
+  return UNKNOWN_TYPES.has(type) || MISLEADING_TYPES.has(type);
+}
+
+function nameMediaKind(ext: string): PreviewKind | null {
+  if (IMAGE_EXTENSIONS.has(ext)) return 'image';
+  if (VIDEO_EXTENSIONS.has(ext)) return 'video';
+  if (AUDIO_EXTENSIONS.has(ext)) return 'audio';
+  return null;
+}
+
 /**
  * The server picks a template from the content type alone and has no code
  * template, so the client decides from content type and file name.
  * Markdown is rendered; other text and known code types are shown as
  * highlighted source (HTML is only ever shown as source, never rendered).
  */
-function mediaKind(type: string): PreviewKind | null {
+function typeMediaKind(type: string): PreviewKind | null {
   if (type.startsWith('image/')) return 'image';
   if (type.startsWith('video/')) return 'video';
   if (type.startsWith('audio/')) return 'audio';
@@ -105,37 +113,47 @@ function isCode(type: string, ext: string): boolean {
   );
 }
 
-export function resolvePreviewKind(
-  config: Pick<DownloadConfig, 'filename' | 'contentType' | 'previewType'>
-): PreviewKind {
+type PreviewInput = Pick<DownloadConfig, 'filename' | 'contentType' | 'previewType'> &
+  Partial<Pick<DownloadConfig, 'contentLength'>>;
+
+/** A TypeScript file, or a video: a transport stream type cannot tell them apart, only the size can. */
+function transportStreamKind(contentLength: string | undefined): PreviewKind {
+  const size = Number.parseInt(contentLength ?? '', 10);
+  return size > MAX_TEXT_PREVIEW_BYTES ? 'video' : 'code';
+}
+
+export function resolvePreviewKind(config: PreviewInput): PreviewKind {
   // Explicit override, used by the demo pages for the GitHub Pages site.
   if (config.previewType && config.previewType !== 'sandbox') return config.previewType;
 
-  const type = (config.contentType || '').split(';')[0].trim().toLowerCase();
+  const type = baseType(config.contentType);
   const ext = getExtension(config.filename || '');
 
-  const media = mediaKind(type);
+  if (type === 'video/mp2t' && TS_EXTENSIONS.has(ext)) {
+    return transportStreamKind(config.contentLength);
+  }
+
+  // A specific type wins. An empty, generic or misleading one hands over to the file name.
+  const media = isUntrusted(type) ? nameMediaKind(ext) : typeMediaKind(type);
   if (media) return media;
   if (isMarkdown(type, ext)) return 'markdown';
   return isCode(type, ext) ? 'code' : 'generic';
 }
 
-const UNKNOWN_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
-
 /**
- * A file with no extension and no useful content type (a README, a log, a
- * script without `.sh`) cannot be classified from its name. Such files are
+ * A file whose type and name both say nothing (a README, a log, a script
+ * without `.sh`, an unusual extension) cannot be classified. Such files are
  * worth sniffing, and only those: the sniffed bytes must decode as UTF-8
- * without NUL or control bytes before they are ever shown as text.
+ * without NUL or control bytes before they are ever shown as text. Extensions
+ * that are known to be binary are never sniffed.
  */
-export function shouldSniffText(
-  config: Pick<DownloadConfig, 'filename' | 'contentType' | 'previewType'>
-): boolean {
+export function shouldSniffText(config: PreviewInput): boolean {
   if (config.previewType) return false;
-  const type = (config.contentType || '').split(';')[0].trim().toLowerCase();
-  const path = config.filename || '';
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  return UNKNOWN_TYPES.has(type) && !name.includes('.') && resolvePreviewKind(config) === 'generic';
+  const type = baseType(config.contentType);
+  const ext = getExtension(config.filename || '');
+  return (
+    isUntrusted(type) && !BINARY_EXTENSIONS.has(ext) && resolvePreviewKind(config) === 'generic'
+  );
 }
 
 const ALLOWED_CONTROLS = new Set([0x09, 0x0a, 0x0c, 0x0d]); // tab, LF, FF, CR

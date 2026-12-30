@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useReportPgp } from '../../hooks/useReportPgp';
 import { looksLikeText } from '../../lib/preview';
-import { CodeView } from './CodePreview';
 import { GenericPreview } from './GenericPreview';
 import { PreviewLoading } from './PreviewContainer';
+import { ViewerBoundary } from './PreviewViewer';
+
+const CodeView = lazy(() => import('./CodePreview').then((m) => ({ default: m.CodeView })));
 
 interface SniffedPreviewProps {
   readonly url: string;
@@ -48,6 +50,19 @@ export function SniffedPreview({ url, filename, contentType, onPgp }: SniffedPre
   }, [url]);
 
   if (result?.url !== url) return <PreviewLoading variant="dark" />;
-  if (result.text) return <CodeView code={result.text} filename={filename} />;
-  return <GenericPreview filename={filename} contentType={contentType} />;
+  const card = (
+    <GenericPreview
+      filename={filename}
+      contentType={contentType}
+      reason={result.text ? 'the viewer failed to load or run.' : undefined}
+    />
+  );
+  if (!result.text) return card;
+  return (
+    <ViewerBoundary fallback={card}>
+      <Suspense fallback={<PreviewLoading variant="dark" />}>
+        <CodeView code={result.text} filename={filename} />
+      </Suspense>
+    </ViewerBoundary>
+  );
 }

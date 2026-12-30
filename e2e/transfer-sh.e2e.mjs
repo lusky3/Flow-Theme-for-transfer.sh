@@ -15,6 +15,17 @@ const PNG = Buffer.from(
   'base64'
 );
 
+// 0.1 s of 8 kHz mono silence: a WAV every browser plays
+const SILENT_WAV = Buffer.concat([
+  Buffer.from('RIFF'),
+  Buffer.from([0x24, 0x03, 0x00, 0x00]),
+  Buffer.from('WAVEfmt '),
+  Buffer.from([0x10, 0, 0, 0, 1, 0, 1, 0, 0x40, 0x1f, 0, 0, 0x40, 0x1f, 0, 0, 1, 0, 8, 0]),
+  Buffer.from('data'),
+  Buffer.from([0x00, 0x03, 0x00, 0x00]),
+  Buffer.alloc(768, 0x80),
+]);
+
 let server;
 let browser;
 
@@ -161,12 +172,16 @@ describe('previews (each server template, client-side choice)', () => {
   });
 
   test('video', async () => {
+    // Not a playable file, so the player gives way to the card; either way the page chose video.
     const page = await previewPage('clip.mp4', Buffer.alloc(64), 'video/mp4');
-    await page.locator('main video').waitFor({ state: 'attached' });
+    await page
+      .locator('main video, main :text("cannot play this video")')
+      .first()
+      .waitFor({ state: 'attached' });
   });
 
   test('audio', async () => {
-    const page = await previewPage('song.mp3', Buffer.alloc(64), 'audio/mpeg');
+    const page = await previewPage('song.wav', SILENT_WAV, 'audio/wav');
     await page.locator('main audio').waitFor({ state: 'attached' });
   });
 

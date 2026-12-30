@@ -250,15 +250,15 @@ describe('previews of decrypted files', () => {
 
   it('previews a raster image through the image viewer', async () => {
     const { container } = await decryptAs('a.png', 'image/png');
-    expect(container.querySelector('img[src="blob:mock"]')).not.toBeNull();
+    await waitFor(() => expect(container.querySelector('img[src="blob:mock"]')).not.toBeNull());
   });
 
   it('previews video and audio with players', async () => {
     const v = await decryptAs('a.mp4', 'video/mp4');
-    expect(v.container.querySelector('video')).not.toBeNull();
+    await waitFor(() => expect(v.container.querySelector('video')).not.toBeNull());
     v.unmount();
     const a = await decryptAs('a.mp3', 'audio/mpeg');
-    expect(a.container.querySelector('audio')).not.toBeNull();
+    await waitFor(() => expect(a.container.querySelector('audio')).not.toBeNull());
   });
 
   it('renders decrypted markdown and code through the safe viewers', async () => {
