@@ -161,6 +161,90 @@ describe('a failed request is not blamed on the file format', () => {
   }
 });
 
+// Code, Markdown and a file of unknown type (sniffed) load the file with a GET and nothing else: the
+// status of that one answer says why it failed, so no HEAD is sent for it and no GET follows it.
+const TEXT_FILES = [
+  ['code', 'main.py', 'print("hi")\n'],
+  ['markdown', 'readme.md', '# Title\n\nbody\n'],
+  ['unknown extension', 'NOTES.zzq', 'plain notes\n'],
+];
+
+/** One HEAD (the limits), then exactly one GET; the refresh after a gone file adds a HEAD. */
+function assertTextRequests(events, expected) {
+  assert.deepEqual(events, expected, `requests for the file: ${events}`);
+}
+
+describe('a code, Markdown or sniffed preview says why it failed to load', () => {
+  for (const [kind, name, body] of TEXT_FILES) {
+    test(`${kind}: deleted after the page loaded, before the content is requested`, async () => {
+      const { url, deleteUrl } = await upload(BASE, name, body, {
+        'Content-Type': 'application/octet-stream',
+      });
+      const { page, context, errors, events } = await newPage(url);
+      let deleted = false;
+      await page.route(url, async (route) => {
+        if (route.request().resourceType() === 'document') return route.continue();
+        if (route.request().method() !== 'HEAD' || deleted) return route.continue();
+        const response = await route.fetch();
+        deleted = true;
+        assert.equal((await fetch(deleteUrl, { method: 'DELETE' })).status, 200);
+        return route.fulfill({ response });
+      });
+      await page.goto(url);
+      await page.getByText('Preview not available: this file is no longer available.').waitFor({
+        timeout: 15000,
+      });
+      assert.equal(await page.getByText('Failed to load file').count(), 0);
+      await page
+        .getByTestId('limits-notice')
+        .getByText(/This file is no longer available/)
+        .waitFor({ timeout: 15000 });
+      assertTextRequests(events, ['HEAD', 'GET', 'HEAD']);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+
+    test(`${kind}: a 500 says the file could not be loaded`, async () => {
+      const { url } = await upload(BASE, name, body, {
+        'Content-Type': 'application/octet-stream',
+      });
+      const { page, context, errors, events } = await newPage(url);
+      await page.route(url, (route) => {
+        if (route.request().resourceType() === 'document') return route.continue();
+        if (route.request().method() === 'HEAD') return route.continue();
+        return route.fulfill({ status: 500, body: 'oops' });
+      });
+      await page.goto(url);
+      await page.getByText('Preview not available: the file could not be loaded.').waitFor({
+        timeout: 15000,
+      });
+      assert.equal(await page.getByText(/This file is no longer available/).count(), 0);
+      assertTextRequests(events, ['HEAD', 'GET']);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+
+    test(`${kind}: a dropped connection says the file could not be loaded`, async () => {
+      const { url } = await upload(BASE, name, body, {
+        'Content-Type': 'application/octet-stream',
+      });
+      const { page, context, errors, events } = await newPage(url);
+      await page.route(url, (route) => {
+        if (route.request().resourceType() === 'document') return route.continue();
+        if (route.request().method() === 'HEAD') return route.continue();
+        return route.abort('connectionreset');
+      });
+      await page.goto(url);
+      await page.getByText('Preview not available: the file could not be loaded.').waitFor({
+        timeout: 15000,
+      });
+      assertTextRequests(events, ['HEAD', 'GET']);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  }
+});
+
 describe('a decrypted image on a server with no type list', () => {
   const skip = !canHideMimeTypes() && 'this host cannot hide the type lists';
   const sent = (name, body) =>

@@ -1,12 +1,16 @@
 import { useMemo } from 'react';
 import DOMPurify from 'dompurify';
-import { useFetchContent } from '../../hooks/useFetchContent';
+import { useLoadBody } from '../../hooks/useLoadBody';
 import { useReportPgp } from '../../hooks/useReportPgp';
-import { PreviewLoading, PreviewError, PreviewContainer } from './PreviewContainer';
+import { GenericPreview } from './GenericPreview';
+import { PreviewLoading, PreviewContainer } from './PreviewContainer';
 
 interface MarkdownPreviewProps {
   readonly url: string;
+  readonly filename: string;
+  readonly contentType?: string;
   readonly onPgp?: () => void;
+  readonly onGone?: () => void;
 }
 
 /** Quotes inside an attribute value would end it early. */
@@ -83,16 +87,25 @@ function parseMarkdown(md: string): string {
   return `<p class="my-4">${restored}</p>`;
 }
 
-export function MarkdownPreview({ url, onPgp }: MarkdownPreviewProps) {
-  const { data: rawContent, loading, error } = useFetchContent(url);
+export function MarkdownPreview({
+  url,
+  filename,
+  contentType = '',
+  onPgp,
+  onGone,
+}: MarkdownPreviewProps) {
+  const body = useLoadBody(url, 'text', onGone);
+  const rawContent = body.status === 'ready' ? body.data : null;
   useReportPgp(rawContent, onPgp);
   const content = useMemo(
     () => (rawContent ? DOMPurify.sanitize(parseMarkdown(rawContent)) : ''),
     [rawContent]
   );
 
-  if (loading) return <PreviewLoading variant="bordered" />;
-  if (error) return <PreviewError message={error} variant="bordered" />;
+  if (body.status === 'loading') return <PreviewLoading variant="bordered" />;
+  if (body.status === 'failed') {
+    return <GenericPreview filename={filename} contentType={contentType} reason={body.reason} />;
+  }
 
   return (
     <PreviewContainer variant="bordered" className="p-8 max-h-[70vh] overflow-auto">

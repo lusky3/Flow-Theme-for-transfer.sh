@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Highlight, themes } from 'prism-react-renderer';
 import { Copy, Check } from 'lucide-react';
-import { useFetchContent } from '../../hooks/useFetchContent';
+import { useLoadBody } from '../../hooks/useLoadBody';
 import { useReportPgp } from '../../hooks/useReportPgp';
 import { copyText } from '../../lib/clipboard';
 import { ensureGrammar, hasGrammar, languageForFile } from '../../lib/grammars';
-import { PreviewLoading, PreviewError } from './PreviewContainer';
+import { GenericPreview } from './GenericPreview';
+import { PreviewLoading } from './PreviewContainer';
 
 interface CodePreviewProps {
   readonly url: string;
   readonly filename: string;
+  readonly contentType?: string;
   readonly onPgp?: () => void;
+  readonly onGone?: () => void;
 }
 
 /**
@@ -35,14 +38,16 @@ function useGrammar(filename: string): string {
   return hasGrammar(wanted) ? wanted : 'text';
 }
 
-export function CodePreview({ url, filename, onPgp }: CodePreviewProps) {
-  const { data: code, loading, error } = useFetchContent(url);
-  useReportPgp(code, onPgp);
+export function CodePreview({ url, filename, contentType = '', onPgp, onGone }: CodePreviewProps) {
+  const body = useLoadBody(url, 'text', onGone);
+  useReportPgp(body.status === 'ready' ? body.data : null, onPgp);
 
-  if (loading) return <PreviewLoading variant="dark" />;
-  if (error) return <PreviewError message={error} variant="dark" />;
-  if (!code) return null;
-  return <CodeView code={code} filename={filename} />;
+  if (body.status === 'loading') return <PreviewLoading variant="dark" />;
+  if (body.status === 'failed') {
+    return <GenericPreview filename={filename} contentType={contentType} reason={body.reason} />;
+  }
+  if (!body.data) return null;
+  return <CodeView code={body.data} filename={filename} />;
 }
 
 /** Highlighted, copyable source for text that is already loaded. */

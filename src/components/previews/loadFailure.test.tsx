@@ -81,8 +81,8 @@ describe.each(viewers)('%s viewer: why the file failed', (_name, tag, make) => {
   it('ignores an answer that arrives after unmounting', async () => {
     let resolve: (r: Response) => void = () => undefined;
     let signal: AbortSignal | null | undefined;
-    vi.spyOn(globalThis, 'fetch').mockImplementation((_u, init) => {
-      signal = init?.signal;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((...args) => {
+      signal = args[1]?.signal;
       return new Promise<Response>((r) => {
         resolve = r;
       });
@@ -93,8 +93,9 @@ describe.each(viewers)('%s viewer: why the file failed', (_name, tag, make) => {
     await waitFor(() => expect(signal).toBeDefined());
     unmount();
     expect(signal?.aborted).toBe(true);
-    await act(async () => {
+    await act(() => {
       resolve({ ok: false, status: 404 } as Response);
+      return Promise.resolve();
     });
     expect(onGone).not.toHaveBeenCalled();
   });
@@ -111,8 +112,9 @@ describe.each(viewers)('%s viewer: why the file failed', (_name, tag, make) => {
     const { container, rerender } = render(make('/id/f', onGone));
     fireEvent.error(container.querySelector(tag) as Element);
     rerender(make('/id/g', onGone));
-    await act(async () => {
+    await act(() => {
       resolve({ ok: false, status: 404 } as Response);
+      return Promise.resolve();
     });
     expect(onGone).not.toHaveBeenCalled();
     expect(screen.queryByText(/no longer available/)).toBeNull();

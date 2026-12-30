@@ -38,14 +38,14 @@ type Encrypted = 'unknown' | 'yes' | 'no';
 const RASTER_IMAGES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
 
 /** Raster extensions, for a decrypted image whose stored type says nothing. Never SVG. */
-const RASTER_BY_EXTENSION: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  avif: 'image/avif',
-};
+const RASTER_BY_EXTENSION = new Map([
+  ['png', 'image/png'],
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['gif', 'image/gif'],
+  ['webp', 'image/webp'],
+  ['avif', 'image/avif'],
+]);
 
 const UNSTORED_TYPES = new Set(['', 'application/octet-stream']);
 
@@ -61,7 +61,7 @@ interface DecryptedViewProps {
  */
 /** The raster image type for a file name, only when the stored type is empty or generic. */
 function rasterByName(type: string, ext: string): string | undefined {
-  return UNSTORED_TYPES.has(type) ? RASTER_BY_EXTENSION[ext] : undefined;
+  return UNSTORED_TYPES.has(type) ? RASTER_BY_EXTENSION.get(ext) : undefined;
 }
 
 /** What may be shown for a decrypted file: never SVG, only raster images, and text only up to the cap. */
