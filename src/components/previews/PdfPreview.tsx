@@ -155,27 +155,24 @@ type Zoom = number | 'fit';
 
 type KeyAction = 'next' | 'previous' | 'zoomIn' | 'zoomOut' | 'fit';
 
-/** What a key does in the viewer. The arrows turn pages only while the page does not scroll sideways. */
-function keyAction(key: string, sideways: boolean): KeyAction | null {
-  switch (key) {
-    case 'PageDown':
-      return 'next';
-    case 'PageUp':
-      return 'previous';
-    case 'ArrowRight':
-      return sideways ? null : 'next';
-    case 'ArrowLeft':
-      return sideways ? null : 'previous';
-    case '+':
-    case '=':
-      return 'zoomIn';
-    case '-':
-      return 'zoomOut';
-    case '0':
-      return 'fit';
-    default:
-      return null;
-  }
+const KEY_ACTIONS = new Map<string, KeyAction>([
+  ['PageDown', 'next'],
+  ['PageUp', 'previous'],
+  ['+', 'zoomIn'],
+  ['=', 'zoomIn'],
+  ['-', 'zoomOut'],
+  ['0', 'fit'],
+]);
+
+/** The arrows turn pages only while the page does not scroll sideways. */
+const ARROW_ACTIONS = new Map<string, KeyAction>([
+  ['ArrowRight', 'next'],
+  ['ArrowLeft', 'previous'],
+]);
+
+/** What a key does in the viewer. */
+function keyAction(key: string, sideways: boolean): KeyAction | undefined {
+  return KEY_ACTIONS.get(key) ?? (sideways ? undefined : ARROW_ACTIONS.get(key));
 }
 
 interface ToolbarProps {
@@ -350,11 +347,39 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
     const action = keyAction(event.key, el.scrollWidth > el.clientWidth);
     if (!action) return;
     event.preventDefault();
-    if (action === 'next') goTo(pageNumber + 1);
-    else if (action === 'previous') goTo(pageNumber - 1);
-    else if (action === 'zoomIn') zoomBy(ZOOM_STEP);
-    else if (action === 'zoomOut') zoomBy(-ZOOM_STEP);
-    else setZoom('fit');
+    const actions = new Map<KeyAction, () => void>([
+      [
+        'next',
+        () => {
+          goTo(pageNumber + 1);
+        },
+      ],
+      [
+        'previous',
+        () => {
+          goTo(pageNumber - 1);
+        },
+      ],
+      [
+        'zoomIn',
+        () => {
+          zoomBy(ZOOM_STEP);
+        },
+      ],
+      [
+        'zoomOut',
+        () => {
+          zoomBy(-ZOOM_STEP);
+        },
+      ],
+      [
+        'fit',
+        () => {
+          setZoom('fit');
+        },
+      ],
+    ]);
+    actions.get(action)?.();
   };
 
   return (
