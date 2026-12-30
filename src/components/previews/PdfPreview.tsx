@@ -279,26 +279,27 @@ function PdfToolbar({ pageNumber, total, scale, fit, goTo, zoomBy, fitWidth }: T
   );
 }
 
-function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
-  const total = pdf.numPages;
-  const [pageNumber, setPageNumber] = useState(1);
-  const [zoom, setZoom] = useState<Zoom>('fit');
-  const [shownScale, setShownScale] = useState(1);
-  const [failure, setFailure] = useState<Failure | null>(null);
-  const [scroller, setScroller] = useState<HTMLElement | null>(null);
-  const host = useRef<HTMLDivElement>(null);
+const DRAW_FAILURE: Failure = { reason: 'the page could not be drawn.' };
+
+interface DrawingOptions {
+  readonly pdf: PdfDocument;
+  readonly lib: PdfLib;
+  readonly pageNumber: number;
+  readonly zoom: Zoom;
+  readonly width: number;
+  readonly goTo: (pageNumber: number) => void;
+  readonly host: React.RefObject<HTMLElement | null>;
+}
+
+/**
+ * Only the page on screen exists. A new page is drawn off screen and swapped into `host`, so the old
+ * one stays until then and is freed as it is replaced, and with the viewer.
+ */
+function usePageDrawing({ pdf, lib, pageNumber, zoom, width, goTo, host }: DrawingOptions) {
+  const [scale, setScale] = useState(1);
+  const [failed, setFailed] = useState(false);
   const shown = useRef<RenderedPage | null>(null);
-  const width = useWidth(scroller);
 
-  const goTo = useCallback(
-    (n: number) => {
-      setPageNumber(Math.min(total, Math.max(1, n)));
-    },
-    [total]
-  );
-
-  // Only the page on screen exists. A new page is drawn off screen and swapped in, so the old one
-  // stays until then and is freed as it is replaced.
   useEffect(() => {
     const target = host.current;
     if (!target || width === 0) return;
@@ -315,18 +316,16 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
         shown.current = page;
         target.replaceChildren(page.element);
         previous?.dispose();
-        setShownScale(page.scale);
+        setScale(page.scale);
       })
       .catch(() => {
-        if (abort.signal.aborted) return;
-        setFailure({ reason: 'the page could not be drawn.' });
+        if (!abort.signal.aborted) setFailed(true);
       });
     return () => {
       abort.abort();
     };
-  }, [pdf, lib, pageNumber, zoom, width, goTo]);
+  }, [pdf, lib, pageNumber, zoom, width, goTo, host]);
 
-  // The page on screen is freed with the viewer.
   useEffect(
     () => () => {
       shown.current?.dispose();
@@ -334,6 +333,35 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
     },
     []
   );
+
+  return { scale, failed };
+}
+
+function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
+  const total = pdf.numPages;
+  const [pageNumber, setPageNumber] = useState(1);
+  const [zoom, setZoom] = useState<Zoom>('fit');
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const width = useWidth(scroller);
+
+  const goTo = useCallback(
+    (n: number) => {
+      setPageNumber(Math.min(total, Math.max(1, n)));
+    },
+    [total]
+  );
+
+  const { scale: shownScale, failed } = usePageDrawing({
+    pdf,
+    lib,
+    pageNumber,
+    zoom,
+    width,
+    goTo,
+    host,
+  });
+  const failure = failed ? DRAW_FAILURE : null;
 
   if (failure) {
     return (

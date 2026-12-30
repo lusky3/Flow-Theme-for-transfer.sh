@@ -487,8 +487,9 @@ describe('PdfPreview', () => {
 
   it('shows the card for a failure that is not an Error', async () => {
     serve();
+    const reason: unknown = 'plain text';
     engine.getDocument.mockImplementation(() => ({
-      promise: Promise.reject('plain text'),
+      promise: Promise.reject(reason),
       destroy: engine.destroy,
     }));
     render(<PdfPreview {...props} />);
