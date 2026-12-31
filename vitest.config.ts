@@ -12,6 +12,8 @@ export default defineConfig({
     },
   },
   test: {
+    // tests that build large files take 6 to 8 seconds on a busy machine
+    testTimeout: 30_000,
     globals: true,
     // dates are shown in local time, so the tests fix the zone (some set their own)
     env: { TZ: 'UTC' },
