@@ -20,11 +20,19 @@ const PNG = Buffer.from(
 let server;
 let noTypes;
 let browser;
+// without WebGL the 3D viewer shows its card before it asks for the glTF loader
+let hasWebGl = false;
 
 before(async () => {
   server = await startServer({ port: PORT_A });
   if (canHideMimeTypes()) noTypes = await startServer({ port: PORT_B, hideMimeTypes: true });
   browser = await launchBrowser();
+  const probe = await browser.newPage();
+  hasWebGl = await probe.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
+  });
+  await probe.close();
 });
 
 after(async () => {
@@ -334,7 +342,8 @@ const VIEWER_FILES = [
 describe('a viewer file that cannot be loaded is not blamed on the file or the browser', () => {
   for (const [what, name, type, body, pattern, message] of VIEWER_FILES) {
     for (const how of ['aborted', '404']) {
-      test(`${what}: ${how}`, async () => {
+      test(`${what}: ${how}`, async (t) => {
+        if (what === '3D loader' && !hasWebGl) return t.skip('no WebGL in this browser');
         const { url } = await upload(BASE, name, body(), { 'Content-Type': type });
         const { page, context } = await newPage(url);
         await page.route(pattern, (route) =>

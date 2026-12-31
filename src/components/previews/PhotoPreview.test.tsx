@@ -69,8 +69,13 @@ describe('PhotoPreview: the order of the attempts', () => {
     browserShows = true;
     serve(fixture('plain.heic'));
     render(<PhotoPreview {...props} />);
-    const image = await screen.findByRole('img', { name: 'a.heic' });
-    expect(image).toHaveAttribute('src', expect.stringMatching(/^blob:test\//));
+    await screen.findByRole('img', { name: 'a.heic' });
+    await waitFor(() => {
+      expect(screen.getByRole('img', { name: 'a.heic' })).toHaveAttribute(
+        'src',
+        expect.stringMatching(/^blob:test\//)
+      );
+    });
     expect(created[0].type).toBe('image/heic');
     expect(run.decodeInWorker).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -89,14 +94,16 @@ describe('PhotoPreview: the order of the attempts', () => {
     run.decodeInWorker.mockResolvedValue({ blob: decoded, width: 64, height: 48 });
     serve(fixture('plain.heic'));
     render(<PhotoPreview {...props} />);
-    const image = await screen.findByRole('img', { name: 'a.heic' });
+    await screen.findByRole('img', { name: 'a.heic' });
     expect(run.decodeInWorker).toHaveBeenCalledTimes(1);
     expect(run.decodeInWorker.mock.calls[0][0]).toBe('heic');
     expect(Array.from(run.decodeInWorker.mock.calls[0][1] as Uint8Array)).toEqual(
       Array.from(fixture('plain.heic'))
     );
-    expect(revoked).toEqual(['blob:test/1']);
-    expect(image).toHaveAttribute('src', 'blob:test/2');
+    await waitFor(() => {
+      expect(revoked).toEqual(['blob:test/1']);
+      expect(screen.getByRole('img', { name: 'a.heic' })).toHaveAttribute('src', 'blob:test/2');
+    });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(screen.getByTitle('Rotate')).toBeInTheDocument();
   });
