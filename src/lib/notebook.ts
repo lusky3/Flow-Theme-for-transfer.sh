@@ -217,6 +217,19 @@ function languageOf(metadata: unknown): string {
   return typeof name === 'string' ? name.toLowerCase().slice(0, 40) : 'python';
 }
 
+/** The cells that fit the limits, and how many of the file's cells were looked at. */
+function readCells(raw: readonly unknown[]): { cells: NotebookCell[]; read: number } {
+  const budget: Budget = { left: MAX_TOTAL_CHARS };
+  const cells: NotebookCell[] = [];
+  let read = 0;
+  // stop as soon as the text budget is used up: the rest of a huge notebook is never read
+  while (read < raw.length && read < MAX_CELLS && budget.left > 0) {
+    const cell = toCell(raw[read++], budget);
+    if (cell) cells.push(cell);
+  }
+  return { cells, read };
+}
+
 /**
  * Reads a Jupyter notebook (format 4). The shape of the JSON is never trusted: a field that is
  * missing or of another type is left out, and a cell that is not an object is skipped. Returns null
@@ -231,18 +244,11 @@ export function parseNotebook(text: string): Notebook | null {
     return null;
   }
   if (!isRecord(json) || json.nbformat !== 4 || !Array.isArray(json.cells)) return null;
-  const budget: Budget = { left: MAX_TOTAL_CHARS };
-  const cells: NotebookCell[] = [];
-  let at = 0;
-  // stop as soon as the text budget is used up: the rest of a huge notebook is never read
-  for (; at < json.cells.length && at < MAX_CELLS && budget.left > 0; at++) {
-    const cell = toCell(json.cells[at], budget);
-    if (cell) cells.push(cell);
-  }
+  const { cells, read } = readCells(json.cells);
   return {
     language: languageOf(json.metadata),
     cells,
     totalCells: json.cells.length,
-    truncated: at < json.cells.length,
+    truncated: read < json.cells.length,
   };
 }

@@ -1,5 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { photoFixture as fixture } from '../test/photoFixtures';
 import { describe, expect, it } from 'vitest';
 import {
   MAX_PHOTO_PIXELS,
@@ -17,9 +16,6 @@ import {
   shownSide,
   sniffPhoto,
 } from './photo';
-
-const fixture = (name: string) =>
-  new Uint8Array(readFileSync(join(process.cwd(), 'e2e/photo-fixtures', name)));
 
 /** A TIFF of one or more empty pages, little or big endian, with the given entries in the first. */
 function tiff(options: {

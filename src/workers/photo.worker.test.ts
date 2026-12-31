@@ -4,7 +4,7 @@ import type { PhotoJob } from '../lib/photoCodec';
 const decodePhoto = vi.fn();
 vi.mock('../lib/photoCodec', () => ({ decodePhoto: (...args: unknown[]) => decodePhoto(...args) }));
 
-type Loader = (job: PhotoJob) => Promise<unknown>;
+type Loader = Parameters<typeof import('../lib/photoCodec').decodePhoto>[1];
 
 const JOB = {
   libheifUrl: 'http://x/scripts/libheif/libheif.js',

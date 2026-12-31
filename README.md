@@ -196,7 +196,7 @@ Assets are placed in `scripts/` and `styles/` directories to match the paths ser
 
 ## Third-party components
 
-- **libheif-js 1.23.7** (LGPL-3.0), source: https://github.com/catdad-experiments/libheif-js/tree/v1.23.7. It decodes HEIC and HEIF photos. It is not merged into the theme: the unmodified `libheif.js` and `libheif.wasm` ship as files of their own in `scripts/libheif/`, with the licence texts (`LICENSE`, `LICENSE-libheif`) and a `NOTICE.txt`, and the photo worker loads them by address when a HEIC photo is opened. To use another build of the library, replace those two files; nothing else has to change. The release archive (`dist/`) contains all of them. The rest of the theme stays Apache-2.0.
+- **libheif-js 1.23.7** (LGPL-3.0), source: <https://github.com/catdad-experiments/libheif-js/tree/v1.23.7>. It decodes HEIC and HEIF photos. It is not merged into the theme: the unmodified `libheif.js` and `libheif.wasm` ship as files of their own in `scripts/libheif/`, with the licence texts (`LICENSE`, `LICENSE-libheif`) and a `NOTICE.txt`, and the photo worker loads them by address when a HEIC photo is opened. To use another build of the library, replace those two files; nothing else has to change. The release archive (`dist/`) contains all of them. The rest of the theme stays Apache-2.0.
 - **PDF.js** (Apache-2.0), see the PDF entry above, and **utif2** (MIT, bundled in the photo worker).
 
 ## License

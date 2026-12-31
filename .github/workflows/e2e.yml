@@ -111,4 +111,4 @@ jobs:
           for f in libheif.js libheif.wasm LICENSE LICENSE-libheif NOTICE.txt; do
             curl -fsS -o /dev/null "http://127.0.0.1:18081/scripts/libheif/$f"
           done
-          curl -fsSI http://127.0.0.1:18081/scripts/libheif/libheif.wasm | grep -i '^content-type: application/wasm'
+          curl -fsS -D - -o /dev/null http://127.0.0.1:18081/scripts/libheif/libheif.wasm | grep -i '^content-type: application/wasm'

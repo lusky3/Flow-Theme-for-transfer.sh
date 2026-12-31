@@ -1,10 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { photoFixture as fixture } from '../test/photoFixtures';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodePhoto, type Heif, type HeifImage, type PhotoJob } from './photoCodec';
-
-const fixture = (name: string) =>
-  new Uint8Array(readFileSync(join(process.cwd(), 'e2e/photo-fixtures', name)));
 
 interface Drawn {
   size: [number, number];

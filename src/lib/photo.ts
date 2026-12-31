@@ -67,11 +67,14 @@ function otherKind(bytes: Uint8Array): PhotoKind | null {
   return riff ? { format: 'other', mime: 'image/webp' } : null;
 }
 
+const TIFF_LITTLE = [0x49, 0x49, 0x2a, 0];
+const TIFF_BIG = [0x4d, 0x4d, 0, 0x2a];
+
+const startsWith = (bytes: Uint8Array, magic: readonly number[]): boolean =>
+  magic.every((byte, i) => bytes[i] === byte);
+
 function isTiff(bytes: Uint8Array): boolean {
-  if (bytes.length < 8) return false;
-  const little = bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0;
-  const big = bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0 && bytes[3] === 0x2a;
-  return little || big;
+  return bytes.length >= 8 && (startsWith(bytes, TIFF_LITTLE) || startsWith(bytes, TIFF_BIG));
 }
 
 /** The kind of picture, or null when the first bytes are none that a browser or this code can show. */
@@ -127,25 +130,33 @@ function readIfd(reader: Reader, at: number): IfdEntries | null {
   return { values, next: reader.u32(at + 2 + count * 12) };
 }
 
-/** The size, orientation and number of pages of a TIFF, from its directories only. */
-export function readTiffHeader(bytes: Uint8Array): PhotoHeader | null {
-  if (!isTiff(bytes)) return null;
-  const reader = new Reader(bytes, bytes[0] === 0x49);
-  const first = readIfd(reader, reader.u32(4));
-  const width = first?.values.get(256) ?? 0;
-  const height = first?.values.get(257) ?? 0;
-  if (!first || width === 0 || height === 0) return null;
-  const seen = new Set<number>([reader.u32(4)]);
+/** The number of directories in the chain that starts after the first one, a loop or a cut ending it. */
+function countPages(reader: Reader, first: IfdEntries, start: number): number {
+  const seen = new Set<number>([start]);
   let pages = 1;
-  for (let next = first.next; next !== 0 && !seen.has(next) && pages < MAX_PAGES;) {
+  let next = first.next;
+  while (next !== 0 && !seen.has(next) && pages < MAX_PAGES) {
     seen.add(next);
     const ifd = readIfd(reader, next);
     if (!ifd) break;
     pages++;
     next = ifd.next;
   }
+  return pages;
+}
+
+/** The size, orientation and number of pages of a TIFF, from its directories only. */
+export function readTiffHeader(bytes: Uint8Array): PhotoHeader | null {
+  if (!isTiff(bytes)) return null;
+  const reader = new Reader(bytes, bytes[0] === 0x49);
+  const start = reader.u32(4);
+  const first = readIfd(reader, start);
+  const width = first?.values.get(256) ?? 0;
+  const height = first?.values.get(257) ?? 0;
+  if (!first || width === 0 || height === 0) return null;
   const turn = first.values.get(274) ?? 1;
-  return { width, height, orientation: turn >= 1 && turn <= 8 ? turn : 1, pages };
+  const orientation = turn >= 1 && turn <= 8 ? turn : 1;
+  return { width, height, orientation, pages: countPages(reader, first, start) };
 }
 
 interface Box {
@@ -174,23 +185,35 @@ function childOf(bytes: Uint8Array, reader: Reader, parent: Box, type: string, s
   return boxesIn(bytes, reader, parent.body + skip, parent.end).find((box) => box.type === type);
 }
 
+/** One property association: an index into the property list, 1 based, in the narrow or wide form. */
+const associationAt = (reader: Reader, at: number, wide: boolean): number =>
+  wide ? reader.u16(at) & 0x7fff : reader.u8(at) & 0x7f;
+
 /** The properties each item has, as indices into the property list (1 based), from an `ipma` box. */
 function associationsOf(reader: Reader, ipma: Box, itemId: number): number[] {
-  const version = reader.u8(ipma.body);
+  const wideIds = reader.u8(ipma.body) >= 1;
   const wide = (reader.u8(ipma.body + 3) & 1) === 1;
   let at = ipma.body + 8;
   for (let i = reader.u32(ipma.body + 4); i > 0 && at < ipma.end; i--) {
-    const id = version < 1 ? reader.u16(at) : reader.u32(at);
-    at += version < 1 ? 2 : 4;
-    const count = reader.u8(at++);
-    const found: number[] = [];
-    for (let j = 0; j < count; j++) {
-      found.push(wide ? reader.u16(at) & 0x7fff : reader.u8(at) & 0x7f);
-      at += wide ? 2 : 1;
-    }
-    if (id === itemId) return found;
+    const id = wideIds ? reader.u32(at) : reader.u16(at);
+    const count = reader.u8(at + (wideIds ? 4 : 2));
+    at += (wideIds ? 5 : 3) + count * (wide ? 2 : 1);
+    if (id !== itemId) continue;
+    const first = at - count * (wide ? 2 : 1);
+    return Array.from({ length: count }, (_, j) =>
+      associationAt(reader, first + j * (wide ? 2 : 1), wide)
+    );
   }
   return [];
+}
+
+/** The `ispe` box among the properties of an item, as a width and a height. */
+function sizeOfItem(reader: Reader, properties: Box[], indices: number[]): PhotoHeader | null {
+  const ispe = indices.map((index) => properties[index - 1]).find((box) => box?.type === 'ispe');
+  if (!ispe) return null;
+  const width = reader.u32(ispe.body + 4);
+  const height = reader.u32(ispe.body + 8);
+  return width > 0 && height > 0 ? { width, height, orientation: 1, pages: 1 } : null;
 }
 
 /** The size of the primary image of a HEIC or HEIF file, from its `ispe` box, read without decoding. */
@@ -205,14 +228,7 @@ export function readHeicHeader(bytes: Uint8Array): PhotoHeader | null {
   if (!pitm || !ipco || !ipma) return null;
   const id = reader.u8(pitm.body) === 0 ? reader.u16(pitm.body + 4) : reader.u32(pitm.body + 4);
   const properties = boxesIn(bytes, reader, ipco.body, ipco.end);
-  for (const index of associationsOf(reader, ipma, id)) {
-    const property = properties[index - 1];
-    if (property?.type !== 'ispe') continue;
-    const width = reader.u32(property.body + 4);
-    const height = reader.u32(property.body + 8);
-    return width > 0 && height > 0 ? { width, height, orientation: 1, pages: 1 } : null;
-  }
-  return null;
+  return sizeOfItem(reader, properties, associationsOf(reader, ipma, id));
 }
 
 /** The pixel limit of this device. */

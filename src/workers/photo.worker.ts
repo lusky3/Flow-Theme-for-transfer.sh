@@ -1,8 +1,5 @@
 import { decodePhoto, type Heif, type PhotoJob } from '../lib/photoCodec';
 
-declare const libheif: (options: { wasmBinary: ArrayBuffer }) => Promise<Heif>;
-declare function importScripts(...urls: string[]): void;
-
 /**
  * libheif-js is LGPL-3.0, so it stays a file of its own that a visitor or host can replace: this
  * script loads it by address at run time (see vite.config.ts) and never contains it.
