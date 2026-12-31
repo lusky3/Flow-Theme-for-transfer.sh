@@ -166,16 +166,20 @@ describe('inspectGlb: a tiny file that asks for too much', () => {
         ];
         for (let i = 1; i <= copies; i++) (json.nodes as Json[])[i].mesh = 0;
       });
-    // 500 reuses of 100 parts is exactly the limit of 50,000
-    expect(inspectGlb(reuse(100, 500)).triangles).toBe(500 * 100 * 12);
-    expect(code(reuse(100, 501))).toBe('too-complex');
+    // 100 reuses of 100 parts is exactly the limit of 10,000
+    expect(inspectGlb(reuse(100, 100)).triangles).toBe(100 * 100 * 12);
+    expect(code(reuse(100, 101))).toBe('too-complex');
   });
 
-  it('keeps 3,000 separate parts and the 49,000 nodes that reuse one mesh', () => {
+  it('keeps 3,000 separate parts and the 10,000 nodes that reuse one mesh, and refuses one more', () => {
     const three = cubeWith((json) => (json.nodes = reusedNodes(3000)));
     expect(inspectGlb(three).triangles).toBe(3000 * 12);
-    const many49 = cubeWith((json) => (json.nodes = reusedNodes(49_000)));
-    expect(inspectGlb(many49).triangles).toBe(49_000 * 12);
+    expect(GLB_LIMITS.parts).toBe(10_000);
+    const most = cubeWith((json) => (json.nodes = reusedNodes(10_000)));
+    expect(inspectGlb(most).triangles).toBe(10_000 * 12);
+    expect(code(cubeWith((json) => (json.nodes = reusedNodes(10_001))))).toBe('too-complex');
+    // the limit that held before: 49,000 parts is over it
+    expect(code(cubeWith((json) => (json.nodes = reusedNodes(49_000))))).toBe('too-complex');
   });
 
   it('accepts a mesh of 5,000 primitives and refuses one of 5,001', () => {
@@ -193,7 +197,7 @@ describe('inspectGlb: a tiny file that asks for too much', () => {
     const file = cubeWith((json) => {
       json.accessors = [
         ...(json.accessors as Json[]),
-        { componentType: 5126, count: 50_001, type: 'VEC3' },
+        { componentType: 5126, count: 10_001, type: 'VEC3' },
       ];
       json.nodes = [
         { mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 1 } } } },
