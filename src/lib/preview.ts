@@ -9,6 +9,7 @@ export type PreviewKind =
   | 'table'
   | 'notebook'
   | 'pdf'
+  | 'photo'
   | 'archive'
   | 'generic';
 
@@ -20,6 +21,9 @@ export const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
 
 /** A PDF is loaded into the page and drawn by a script, so cap the size. */
 export const MAX_PDF_PREVIEW_BYTES = 25 * 1024 * 1024;
+
+/** An iPhone photo or a TIFF is read whole and decoded in the page, so cap the size. */
+export const MAX_PHOTO_BYTES = 30 * 1024 * 1024;
 
 /**
  * A file with a download limit is listed from one whole GET, so only a small archive is offered.
@@ -120,6 +124,17 @@ function isUntrusted(type: string): boolean {
   return UNKNOWN_TYPES.has(type) || MISLEADING_TYPES.has(type);
 }
 
+const PHOTO_EXTENSIONS = words('heic heif tif tiff');
+const PHOTO_TYPES = words(
+  'image/heic image/heif image/heic-sequence image/heif-sequence image/tiff image/tif image/x-tiff'
+);
+
+/** An iPhone photo (HEIC, HEIF) or a TIFF, by type, or by name when the type is empty, generic or an image type. */
+function isPhoto(type: string, ext: string): boolean {
+  if (PHOTO_TYPES.has(type)) return true;
+  return PHOTO_EXTENSIONS.has(ext) && (isUntrusted(type) || type.startsWith('image/'));
+}
+
 function nameMediaKind(ext: string): PreviewKind | null {
   if (IMAGE_EXTENSIONS.has(ext)) return 'image';
   if (VIDEO_EXTENSIONS.has(ext)) return 'video';
@@ -204,6 +219,7 @@ export function resolvePreviewKind(config: PreviewInput): PreviewKind {
   if (TS_EXTENSIONS.has(ext) && isTransportStreamType(type, ext)) {
     return transportStreamKind(config.contentLength);
   }
+  if (isPhoto(type, ext)) return 'photo';
   const media = mediaKind(type, ext);
   if (media) return media;
   if (isPdf(type, ext)) return 'pdf';

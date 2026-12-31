@@ -3,6 +3,7 @@ import {
   MAX_LIMITED_ARCHIVE_BYTES,
   MAX_NOTEBOOK_BYTES,
   MAX_PDF_PREVIEW_BYTES,
+  MAX_PHOTO_BYTES,
   MAX_TEXT_PREVIEW_BYTES,
   type PreviewKind,
 } from '../../lib/preview';
@@ -77,6 +78,11 @@ export const VIEWERS: Record<Exclude<PreviewKind, 'generic'>, ViewerSpec> = {
   pdf: {
     load: () => import('./PdfPreview').then((m) => ({ default: m.PdfPreview })),
     maxBytes: MAX_PDF_PREVIEW_BYTES,
+    multiRequest: false,
+  },
+  photo: {
+    load: () => import('./PhotoPreview').then((m) => ({ default: m.PhotoPreview })),
+    maxBytes: MAX_PHOTO_BYTES,
     multiRequest: false,
   },
   // Reads a large unlimited file in a few range requests; a limited one is read with one GET.

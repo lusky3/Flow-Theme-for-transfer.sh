@@ -107,3 +107,8 @@ jobs:
           curl -fsS -H 'Accept: text/html' "$url" | grep -q "__CONFIG__"
           js=$(curl -fsS -H 'Accept: text/html' http://127.0.0.1:18081/ | grep -o '/scripts/[^"]*\.js' | head -1)
           curl -fsS -o /dev/null "http://127.0.0.1:18081$js"
+          # the HEIC decoder and its licence ship as files of their own, and the WASM has its own type
+          for f in libheif.js libheif.wasm LICENSE LICENSE-libheif NOTICE.txt; do
+            curl -fsS -o /dev/null "http://127.0.0.1:18081/scripts/libheif/$f"
+          done
+          curl -fsSI http://127.0.0.1:18081/scripts/libheif/libheif.wasm | grep -i '^content-type: application/wasm'

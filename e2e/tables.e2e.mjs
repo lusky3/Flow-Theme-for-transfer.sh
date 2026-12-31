@@ -323,6 +323,35 @@ describe('table and notebook viewers on the real server', () => {
     assert.deepEqual(page.errors, []);
   });
 
+  test('a 9.6 MB notebook shows its first cells within 5 seconds and the page still responds', async () => {
+    const source = Array.from(
+      { length: 600 },
+      (_, i) => `value_${i} = compute(${i}, "text of a line, ok!")\n`
+    );
+    const cell = { cell_type: 'code', execution_count: 1, source, outputs: [] };
+    const big = JSON.stringify({
+      nbformat: 4,
+      metadata: {},
+      cells: Array.from({ length: 300 }, () => cell),
+    });
+    assert.ok(big.length > 9_000_000, `the notebook is ${big.length} bytes`);
+    const { url } = await upload('big.ipynb', big, 'application/x-ipynb+json');
+    const page = await newPage();
+    await page.goto(url, { waitUntil: 'load' });
+    await page.getByText('In [1]:').first().waitFor({ timeout: 5000 });
+    await page
+      .getByRole('status')
+      .filter({ hasText: /Showing the first \d+ of 300 cells/ })
+      .waitFor({ timeout: 5000 });
+    const answered = await Promise.race([
+      page.evaluate(() => 1 + 1),
+      new Promise((resolve) => setTimeout(() => resolve('stuck'), 3000)),
+    ]);
+    assert.equal(answered, 2, 'the page answers');
+    assert.ok((await page.locator('*').count()) < 120000, 'a bounded number of page elements');
+    assert.deepEqual(page.errors, []);
+  });
+
   test('on a phone a notebook does not get wider than the screen', async () => {
     const long = JSON.stringify({
       nbformat: 4,

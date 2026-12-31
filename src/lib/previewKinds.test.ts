@@ -42,6 +42,22 @@ describe('archives', () => {
   });
 });
 
+describe('photo kind', () => {
+  check([
+    ['IMG_1.HEIC', 'image/heic', 'photo'],
+    ['a.heif', 'image/heif', 'photo'],
+    ['a.bin', 'image/heic-sequence', 'photo'],
+    ['a.dat', 'image/tiff', 'photo'],
+    ['a.tif', 'image/tiff', 'photo'],
+    ['a.tiff', 'application/octet-stream', 'photo'],
+    ['a.tif', 'image/x-tiff', 'photo'],
+    ['a.heic', 'image/jpeg', 'photo'],
+    ['a.heic', 'text/plain', 'code'],
+    ['a.png', 'image/png', 'image'],
+    ['a.jpg', '', 'image'],
+  ]);
+});
+
 describe('kind from file name when the server sends no type', () => {
   // A server with no type list: these arrive with an empty type.
   check([
@@ -50,9 +66,9 @@ describe('kind from file name when the server sends no type', () => {
     ['clip.avi', '', 'video'],
     ['clip.m4v', '', 'video'],
     ['song.aac', '', 'audio'],
-    ['photo.heic', '', 'image'],
+    ['photo.heic', '', 'photo'],
     ['photo.jxl', '', 'image'],
-    ['scan.tiff', '', 'image'],
+    ['scan.tiff', '', 'photo'],
     ['table.tsv', '', 'table'],
     ['table.csv', '', 'table'],
     ['Table.CSV', 'text/csv', 'table'],

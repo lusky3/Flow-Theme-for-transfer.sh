@@ -12,6 +12,7 @@ const MarkdownViewer = lazy(VIEWERS.markdown.load);
 const TableViewer = lazy(VIEWERS.table.load);
 const NotebookViewer = lazy(VIEWERS.notebook.load);
 const PdfViewer = lazy(VIEWERS.pdf.load);
+const PhotoViewer = lazy(VIEWERS.photo.load);
 const ArchiveViewer = lazy(VIEWERS.archive.load);
 
 interface BoundaryProps {
@@ -55,6 +56,8 @@ function Viewer({ kind, ...props }: PreviewViewerProps) {
       return <NotebookViewer {...props} />;
     case 'pdf':
       return <PdfViewer {...props} />;
+    case 'photo':
+      return <PhotoViewer {...props} />;
     case 'archive':
       return <ArchiveViewer {...props} />;
     default:

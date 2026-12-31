@@ -18,6 +18,7 @@ vi.mock('./registry', () => {
     code: never,
     markdown: never,
     table: { ...never, load: () => Promise.resolve({ default: () => <p>table viewer</p> }) },
+    photo: { ...never, load: () => Promise.resolve({ default: () => <p>photo viewer</p> }) },
     notebook: { ...never, load: () => Promise.resolve({ default: () => <p>notebook viewer</p> }) },
     archive: { ...never, load: () => Promise.resolve({ default: () => <p>archive viewer</p> }) },
     pdf: { ...never, load: () => Promise.resolve({ default: () => <p>pdf viewer</p> }) },
@@ -62,6 +63,8 @@ describe('PreviewViewer', () => {
     unmount();
     render(<PreviewViewer kind="notebook" {...props} />);
     expect(await screen.findByText('notebook viewer')).toBeInTheDocument();
+    render(<PreviewViewer kind="photo" {...props} />);
+    expect(await screen.findByText('photo viewer')).toBeInTheDocument();
   });
 
   it('shows the card when the viewer chunk fails to load', async () => {

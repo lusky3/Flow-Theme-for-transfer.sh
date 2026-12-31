@@ -44,6 +44,12 @@ describe('viewer registry', () => {
     expect(isMultiRequest('archive')).toBe(false);
   });
 
+  it('caps a photo at 30 MB, read with one GET', () => {
+    expect(previewCap('photo')).toBe(30 * 1024 * 1024);
+    expect(overCap('photo', 30 * 1024 * 1024 + 1)).toBe(true);
+    expect(isMultiRequest('photo')).toBe(false);
+  });
+
   it('marks the players as needing more than one request', () => {
     expect(isMultiRequest('video')).toBe(true);
     expect(isMultiRequest('audio')).toBe(true);

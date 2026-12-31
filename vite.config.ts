@@ -114,9 +114,64 @@ function pdfjsAssets(): Plugin {
   };
 }
 
+// libheif-js (LGPL-3.0) decodes HEIC and HEIF photos. This theme is Apache-2.0, so the library is not
+// merged into any of its code: it is copied unmodified, as files of their own that can be replaced,
+// to scripts/libheif/, and the photo worker loads it by address when a HEIC file needs it. Only the
+// separate WASM build is used (libheif.js and libheif.wasm), never the bundle that holds the binary
+// inside a script. The list is fixed, and a file that is missing fails the build.
+const LIBHEIF_DIR = resolve(__dirname, 'node_modules/libheif-js');
+const LIBHEIF_FILES: ReadonlyArray<readonly [string, string]> = [
+  ['libheif-wasm/libheif.js', 'libheif.js'],
+  ['libheif-wasm/libheif.wasm', 'libheif.wasm'],
+  ['LICENSE', 'LICENSE'],
+  ['libheif-wasm/LICENSE', 'LICENSE-libheif'],
+];
+
+function libheifNotice(version: string): string {
+  return [
+    `libheif-js ${version} (LGPL-3.0), unmodified.`,
+    'Source: https://github.com/catdad-experiments/libheif-js/tree/v' + version,
+    'Package: https://www.npmjs.com/package/libheif-js/v/' + version,
+    '',
+    'libheif.js and libheif.wasm are separate files that the photo viewer loads when it opens a HEIC',
+    'or HEIF photo. To use another build of the library, replace these two files with it; nothing',
+    'else of the theme has to change. The licence texts are LICENSE and LICENSE-libheif.',
+    '',
+  ].join('\n');
+}
+
+function libheifAssets(): Plugin {
+  return {
+    name: 'libheif-assets',
+    generateBundle() {
+      for (const [from, to] of LIBHEIF_FILES) {
+        const path = join(LIBHEIF_DIR, from);
+        if (!existsSync(path)) {
+          throw new Error(
+            `libheif-js file missing: ${from} (update LIBHEIF_FILES in vite.config.ts)`
+          );
+        }
+        this.emitFile({
+          type: 'asset',
+          fileName: `scripts/libheif/${to}`,
+          source: readFileSync(path),
+        });
+      }
+      const { version } = JSON.parse(readFileSync(join(LIBHEIF_DIR, 'package.json'), 'utf8')) as {
+        version: string;
+      };
+      this.emitFile({
+        type: 'asset',
+        fileName: 'scripts/libheif/NOTICE.txt',
+        source: libheifNotice(version),
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss(), transferShTemplates(), pdfjsAssets()],
+  plugins: [react(), tailwindcss(), transferShTemplates(), pdfjsAssets(), libheifAssets()],
   root: 'src',
   publicDir: '../public',
   resolve: {
