@@ -54,6 +54,26 @@ function cutBeforeTag(html: string, index: number, open: readonly string[], char
   };
 }
 
+/** The result of a cut inside a piece of text that has `room` characters left: `upTo` is the characters counted through this piece. */
+function cutInText(
+  html: string,
+  piece: RegExpExecArray,
+  open: readonly string[],
+  upTo: number,
+  room: number
+): Cut {
+  // a character reference is kept whole or not at all; plain text is cut at the limit
+  const size = textSize(piece[0], false);
+  const keep = size === 1 ? 0 : safeLength(piece[0], room);
+  const rest = countText(html.slice(piece.index + piece[0].length));
+  return {
+    html: html.slice(0, piece.index) + piece[0].slice(0, keep) + closers(open),
+    cut: true,
+    chars: upTo + rest,
+    byElements: false,
+  };
+}
+
 /**
  * Keeps about the first `maxChars` characters of the text of some HTML, and at most `maxElements`
  * elements, and closes every element that is still open, so that the result is whole HTML. It cuts
@@ -76,15 +96,7 @@ export function cutHtml(html: string, maxChars: number, maxElements = Infinity):
       chars += size;
       continue;
     }
-    // a character reference is kept whole or not at all; plain text is cut at the limit
-    const keep = size === 1 ? 0 : safeLength(piece[0], maxChars - chars);
-    const rest = countText(html.slice(piece.index + piece[0].length));
-    return {
-      html: html.slice(0, piece.index) + piece[0].slice(0, keep) + closers(open),
-      cut: true,
-      chars: chars + size + rest,
-      byElements: false,
-    };
+    return cutInText(html, piece, open, chars + size, maxChars - chars);
   }
   return { html, cut: false, chars, byElements: false };
 }
