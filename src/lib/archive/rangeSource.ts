@@ -1,11 +1,16 @@
 import { ArchiveFormatError, HttpStatusError, type ByteSource } from './types';
 
-/** A request for part of a file that is cancelled with `signal`, or by itself when it must stop. */
-async function requestRange(url: string, range: string, signal: AbortSignal): Promise<Response> {
+/**
+ * The bytes of part of a file, from one request. The request is cancelled with `signal` until the
+ * whole body is read, so a body that stalls is stopped by the time limit or by leaving the page, and
+ * by itself when the server does not answer with a partial response.
+ */
+async function requestRange(url: string, range: string, signal: AbortSignal): Promise<Uint8Array> {
   const own = new AbortController();
   const forward = () => {
-    own.abort();
+    own.abort(signal.reason);
   };
+  if (signal.aborted) forward();
   signal.addEventListener('abort', forward, { once: true });
   try {
     const res = await fetch(url, { headers: { Range: range }, signal: own.signal });
@@ -17,7 +22,7 @@ async function requestRange(url: string, range: string, signal: AbortSignal): Pr
       }
       throw new HttpStatusError(res.status);
     }
-    return res;
+    return new Uint8Array(await res.arrayBuffer());
   } finally {
     signal.removeEventListener('abort', forward);
   }
@@ -32,8 +37,7 @@ export function rangeSource(url: string, size: number, signal: AbortSignal): Byt
   return {
     size,
     async read(start, end) {
-      const res = await requestRange(url, `bytes=${start}-${end - 1}`, signal);
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      const bytes = await requestRange(url, `bytes=${start}-${end - 1}`, signal);
       if (bytes.length !== end - start) {
         throw new ArchiveFormatError('the server sent a different part than asked for.');
       }

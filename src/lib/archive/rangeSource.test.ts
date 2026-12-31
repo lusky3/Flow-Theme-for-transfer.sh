@@ -76,6 +76,42 @@ describe('rangeSource', () => {
     expect(seen?.aborted).toBe(true);
   });
 
+  it('stops a body that stalls after the headers when the caller aborts', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init?.signal?.addEventListener('abort', () => {
+            controller.error(new DOMException('aborted', 'AbortError'));
+          });
+        },
+      });
+      return Promise.resolve(new Response(body, { status: 206 }));
+    });
+    const controller = new AbortController();
+    const reading = rangeSource('/f', 1000, controller.signal).read(0, 10);
+    setTimeout(() => {
+      controller.abort();
+    }, 20);
+    const stuck = new Promise((_resolve, reject) =>
+      setTimeout(() => {
+        reject(new Error('still waiting for the body'));
+      }, 500)
+    );
+    await expect(Promise.race([reading, stuck])).rejects.toThrow(/abort/i);
+  });
+
+  it('does not start a request when the caller has already aborted', async () => {
+    let seen: AbortSignal | undefined;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+      seen = init?.signal ?? undefined;
+      return Promise.reject(new DOMException('aborted', 'AbortError'));
+    });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(rangeSource('/f', 1000, controller.signal).read(0, 10)).rejects.toThrow();
+    expect(seen?.aborted).toBe(true);
+  });
+
   it('reads memory', async () => {
     expect(Array.from(await memorySource(FILE).read(1, 3))).toEqual([1, 2]);
     expect(memorySource(FILE).size).toBe(1000);
