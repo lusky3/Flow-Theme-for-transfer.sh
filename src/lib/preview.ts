@@ -10,6 +10,8 @@ export type PreviewKind =
   | 'notebook'
   | 'pdf'
   | 'photo'
+  | 'word'
+  | 'sheet'
   | 'archive'
   | 'generic';
 
@@ -24,6 +26,9 @@ export const MAX_PDF_PREVIEW_BYTES = 25 * 1024 * 1024;
 
 /** An iPhone photo or a TIFF is read whole and decoded in the page, so cap the size. */
 export const MAX_PHOTO_BYTES = 30 * 1024 * 1024;
+
+/** A Word or Excel file is read whole, unpacked and turned into HTML or a table in a worker, so cap the size. */
+export const MAX_OFFICE_BYTES = 10 * 1024 * 1024;
 
 /**
  * A file with a download limit is listed from one whole GET, so only a small archive is offered.
@@ -135,6 +140,25 @@ function isPhoto(type: string, ext: string): boolean {
   return PHOTO_EXTENSIONS.has(ext) && (isUntrusted(type) || type.startsWith('image/'));
 }
 
+const WORD_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const SHEET_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** Types a host gives a `.docx` or `.xlsx` when it has no better one. */
+const ZIP_TYPES = words('application/zip application/x-zip-compressed');
+/** Older and macro enabled formats, which are never previewed, whatever type the server gives them. */
+const OTHER_OFFICE_EXTENSIONS = words(
+  'doc dot docm dotx dotm xls xlt xlsm xlsb xltx xltm xla ppt pptx odt ods'
+);
+
+/** A Word (`docx`) or Excel (`xlsx`) file, by type, or by name when the type is empty, generic or a ZIP. */
+function officeKind(type: string, ext: string): PreviewKind | null {
+  if (OTHER_OFFICE_EXTENSIONS.has(ext)) return null;
+  if (type === WORD_TYPE) return 'word';
+  if (type === SHEET_TYPE) return 'sheet';
+  if (!(isUntrusted(type) || ZIP_TYPES.has(type))) return null;
+  if (ext === 'docx') return 'word';
+  return ext === 'xlsx' ? 'sheet' : null;
+}
+
 function nameMediaKind(ext: string): PreviewKind | null {
   if (IMAGE_EXTENSIONS.has(ext)) return 'image';
   if (VIDEO_EXTENSIONS.has(ext)) return 'video';
@@ -220,6 +244,8 @@ export function resolvePreviewKind(config: PreviewInput): PreviewKind {
     return transportStreamKind(config.contentLength);
   }
   if (isPhoto(type, ext)) return 'photo';
+  const office = officeKind(type, ext);
+  if (office) return office;
   const media = mediaKind(type, ext);
   if (media) return media;
   if (isPdf(type, ext)) return 'pdf';

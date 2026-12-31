@@ -49,6 +49,9 @@ export const DEFAULT_LIMITS: ArchiveLimits = {
 /** The file is not the archive it claims to be, or is damaged beyond listing. */
 export class ArchiveFormatError extends Error {}
 
+/** An entry is encrypted, so it cannot be read without a password. */
+export class ArchiveEncryptedError extends ArchiveFormatError {}
+
 /** A limit was reached before anything useful could be listed. */
 export class ArchiveLimitError extends Error {}
 

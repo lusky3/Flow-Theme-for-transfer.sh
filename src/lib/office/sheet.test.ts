@@ -1,0 +1,236 @@
+import { describe, expect, it } from 'vitest';
+import { STYLES, xlsx } from '../../test/officeFiles';
+import { readSheetFile } from './sheetCodec';
+import { columnOf, readSheet, resolveTarget } from './sheet';
+import type { Workbook } from './sheet';
+
+async function read(...args: Parameters<typeof xlsx>): Promise<Workbook> {
+  const reply = await readSheetFile(xlsx(...args));
+  if (!reply.ok) throw new Error(`failed: ${reply.code}`);
+  return reply;
+}
+
+const NONE = { strings: [], dateKinds: [], is1904: false };
+
+describe('columnOf', () => {
+  it('turns letters into a column number from 0', () => {
+    expect(columnOf('A1')).toBe(0);
+    expect(columnOf('Z9')).toBe(25);
+    expect(columnOf('AA10')).toBe(26);
+    expect(columnOf('b2')).toBe(1);
+    expect(columnOf('')).toBe(-1);
+  });
+});
+
+describe('resolveTarget', () => {
+  it('resolves a target against the folder of the workbook', () => {
+    expect(resolveTarget('worksheets/sheet1.xml')).toBe('xl/worksheets/sheet1.xml');
+    expect(resolveTarget('/xl/worksheets/s.xml')).toBe('xl/worksheets/s.xml');
+    expect(resolveTarget('../other/s.xml')).toBe('other/s.xml');
+    expect(resolveTarget('./a.xml')).toBe('xl/a.xml');
+  });
+});
+
+describe('the cells of a sheet', () => {
+  it('reads shared and inline strings, numbers, booleans, errors and stored formula results', async () => {
+    const sheetData = `<sheetData><row r="1">
+      <c r="A1" t="s"><v>0</v></c>
+      <c r="B1" t="inlineStr"><is><t>inline</t></is></c>
+      <c r="C1"><v>0.30000000000000004</v></c>
+      <c r="D1" t="b"><v>1</v></c>
+      <c r="E1" t="b"><v>0</v></c>
+      <c r="F1" t="e"><v>#DIV/0!</v></c>
+      <c r="G1" t="str"><f>A1&amp;"x"</f><v>hello x</v></c>
+      <c r="H1"><f>1+2</f><v>3</v></c>
+      <c r="I1" t="inlineStr"><is><r><t>rich </t></r><r><t>text</t></r></is></c>
+      <c r="J1" t="d"><v>2024-05-06T00:00:00</v></c>
+    </row></sheetData>`;
+    const { sheets } = await read([{ name: 'Data', xml: sheetData }], {
+      strings: ['shared &amp; &lt;b&gt;'],
+    });
+    expect(sheets[0].name).toBe('Data');
+    expect(sheets[0].rows[0]).toEqual([
+      'shared & <b>',
+      'inline',
+      '0.3',
+      'TRUE',
+      'FALSE',
+      '#DIV/0!',
+      'hello x',
+      '3',
+      'rich text',
+      '2024-05-06T00:00:00',
+    ]);
+  });
+
+  it('leaves out the phonetic guide of a shared string and decodes _x000D_', async () => {
+    const { sheets } = await read(
+      [
+        {
+          name: 'S',
+          xml: '<sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row></sheetData>',
+        },
+      ],
+      {
+        files: {
+          'xl/sharedStrings.xml':
+            '<sst><si><t>base</t><rPh sb="0" eb="1"><t>guide</t></rPh></si><si><t>a_x000D_b</t></si></sst>',
+        },
+      }
+    );
+    expect(sheets[0].rows[0]).toEqual(['base', 'a\rb']);
+  });
+
+  it('numbers cells and rows that carry no reference one after the other', async () => {
+    const xml =
+      '<sheetData><row><c><v>1</v></c><c><v>2</v></c></row><row><c><v>3</v></c></row></sheetData>';
+    const { sheets } = await read([{ name: 'S', xml }]);
+    expect(sheets[0].rows).toEqual([['1', '2'], ['3']]);
+  });
+
+  it('keeps empty cells and rows in their place', async () => {
+    const xml =
+      '<sheetData><row r="2"><c r="C2"><v>x</v></c></row><row r="4"><c r="A4"><v>y</v></c></row></sheetData>';
+    const { sheets } = await read([{ name: 'S', xml }]);
+    expect(sheets[0].rows).toEqual([[], ['', '', 'x'], [], ['y']]);
+  });
+
+  it('tells a string from a number even when it looks like one', async () => {
+    const xml =
+      '<sheetData><row><c t="s"><v>0</v></c><c><v>007</v></c><c><v>abc</v></c></row></sheetData>';
+    const { sheets } = await read([{ name: 'S', xml }], { strings: ['007'] });
+    expect(sheets[0].rows[0]).toEqual(['007', '7', 'abc']);
+  });
+});
+
+describe('dates', () => {
+  const xml = `<sheetData><row>
+    <c r="A1" s="1"><v>45292</v></c>
+    <c r="B1" s="2"><v>0.5</v></c>
+    <c r="C1" s="3"><v>45292.75</v></c>
+    <c r="D1" s="4"><v>45292</v></c>
+    <c r="E1" s="1"><v>-5</v></c>
+    <c r="F1" s="1"><v>1</v></c>
+    <c r="G1" s="9"><v>45292</v></c>
+  </row></sheetData>`;
+
+  it('shows date, time and custom formats, and leaves a number with a plain format alone', async () => {
+    const { sheets } = await read([{ name: 'S', xml }], { styles: STYLES });
+    expect(sheets[0].rows[0]).toEqual([
+      '2024-01-01',
+      '12:00:00',
+      '2024-01-01 18:00:00',
+      '45292',
+      '-5',
+      '1900-01-01',
+      '45292',
+    ]);
+  });
+
+  it('counts from 1904 when the workbook says so', async () => {
+    const { sheets } = await read([{ name: 'S', xml }], { styles: STYLES, date1904: true });
+    expect(sheets[0].rows[0][0]).toBe('2028-01-02');
+    expect(sheets[0].rows[0][5]).toBe('1904-01-02');
+  });
+
+  it('shows the serial of a date that is out of range', async () => {
+    const out = '<sheetData><row><c s="1"><v>99999999</v></c></row></sheetData>';
+    const { sheets } = await read([{ name: 'S', xml: out }], { styles: STYLES });
+    expect(sheets[0].rows[0]).toEqual(['99999999']);
+  });
+});
+
+describe('merged cells', () => {
+  it('shows the text once, in the first cell of the range', async () => {
+    const xml = `<sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>Title</t></is></c><c r="B1" t="inlineStr"><is><t>hidden</t></is></c><c r="C1"><v>1</v></c></row>
+      <row r="2"><c r="A2"><v>2</v></c><c r="B2"><v>3</v></c></row>
+    </sheetData><mergeCells count="1"><mergeCell ref="A1:B2"/></mergeCells>`;
+    const { sheets } = await read([{ name: 'S', xml }]);
+    expect(sheets[0].rows).toEqual([['Title', '', '1']]);
+  });
+
+  it('ignores a merge that lies outside the cells that are kept', async () => {
+    const xml = `<sheetData><row><c><v>1</v></c></row></sheetData><mergeCells><mergeCell ref="Z50:AA60"/><mergeCell ref="A1"/></mergeCells>`;
+    const { sheets } = await read([{ name: 'S', xml }]);
+    expect(sheets[0].rows).toEqual([['1']]);
+  });
+});
+
+describe('limits', () => {
+  it('keeps 1,000 rows and says how many there are', async () => {
+    const rows = Array.from(
+      { length: 2500 },
+      (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i}</v></c></row>`
+    ).join('');
+    const { sheets } = await read([{ name: 'S', xml: `<sheetData>${rows}</sheetData>` }]);
+    expect(sheets[0].rows).toHaveLength(1000);
+    expect(sheets[0].rows[999]).toEqual(['999']);
+    expect(sheets[0].totalRows).toBe(2500);
+  });
+
+  it('counts the rows of prefixed XML as well', () => {
+    const rows = Array.from(
+      { length: 1200 },
+      (_, i) => `<x:row><x:c><x:v>${i}</x:v></x:c></x:row>`
+    ).join('');
+    const sheet = readSheet(`<x:sheetData>${rows}</x:sheetData>`, 'S', NONE);
+    expect(sheet.rows).toHaveLength(1000);
+    expect(sheet.totalRows).toBe(1200);
+  });
+
+  it('keeps 100 columns and says how many there are, also from the stated size', async () => {
+    const cells = Array.from({ length: 130 }, (_, i) => `<c><v>${i}</v></c>`).join('');
+    const { sheets } = await read([
+      { name: 'S', xml: `<sheetData><row>${cells}</row></sheetData>` },
+    ]);
+    expect(sheets[0].rows[0]).toHaveLength(100);
+    expect(sheets[0].totalColumns).toBe(130);
+    const stated = readSheet('<dimension ref="A1:EZ5"/><sheetData/>', 'S', NONE);
+    expect(stated.totalColumns).toBe(156);
+  });
+
+  it('reads at most 100 sheets and counts the rest', async () => {
+    const sheets = Array.from({ length: 103 }, (_, i) => ({ name: `S${i}`, xml: '<sheetData/>' }));
+    const workbook = await read(sheets);
+    expect(workbook.sheets).toHaveLength(100);
+    expect(workbook.skippedSheets).toBe(3);
+  });
+
+  it('shows an empty sheet as no rows', async () => {
+    const { sheets } = await read([{ name: 'Empty', xml: '<sheetData/>' }]);
+    expect(sheets[0].rows).toEqual([]);
+  });
+});
+
+describe('the parts of a workbook', () => {
+  it('ignores a remote target and a sheet that is not there', async () => {
+    const reply = await readSheetFile(
+      xlsx([{ name: 'A', xml: '<sheetData><row><c><v>1</v></c></row></sheetData>' }], {
+        files: {
+          'xl/_rels/workbook.xml.rels':
+            '<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="http://evil/s.xml" TargetMode="External"/><Relationship Id="rId2" Type="x/worksheet" Target=""/></Relationships>',
+        },
+      })
+    );
+    expect(reply).toMatchObject({ ok: true, sheets: [] });
+  });
+
+  it('reads a workbook that has no styles, no shared strings and no relationships part', async () => {
+    const reply = await readSheetFile(
+      xlsx([{ name: 'A', xml: '<sheetData/>' }], {
+        files: { 'xl/_rels/workbook.xml.rels': '<Relationships/>' },
+      })
+    );
+    expect(reply).toMatchObject({ ok: true, sheets: [] });
+  });
+
+  it('refuses a sheet with a document type declaration', async () => {
+    const reply = await readSheetFile(
+      xlsx([{ name: 'A', xml: '<sheetData/>' }], {
+        files: { 'xl/worksheets/sheet1.xml': '<!DOCTYPE x [<!ENTITY a "b">]><worksheet/>' },
+      })
+    );
+    expect(reply).toEqual({ ok: false, code: 'doctype' });
+  });
+});

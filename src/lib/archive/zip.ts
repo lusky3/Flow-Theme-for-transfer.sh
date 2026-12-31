@@ -1,7 +1,10 @@
 import { decodeZipName } from './names';
+import { memorySource } from './rangeSource';
 import {
+  ArchiveEncryptedError,
   ArchiveFormatError,
   ArchiveLimitError,
+  DEFAULT_LIMITS,
   formatDate,
   type ArchiveEntry,
   type ArchiveLimits,
@@ -261,4 +264,162 @@ export async function listZip(source: ByteSource, limits: ArchiveLimits): Promis
   const where = await locateDirectory(source, tail);
   const directory = await readDirectory(source, tail, where, limits);
   return parseDirectory(directory, limits.maxEntries);
+}
+
+const LOCAL_SIG = 0x04034b50;
+const LOCAL_SIZE = 30;
+const MARKER = 0xffffffff;
+
+/** What the central directory says about one file: where its data is and how it is packed. */
+interface Member {
+  readonly name: string;
+  readonly method: number;
+  readonly flags: number;
+  readonly packedSize: number;
+  readonly offset: number;
+}
+
+/** The record of the central directory at `at`, and where the next one starts. */
+function memberAt(directory: Uint8Array, at: number): { member: Member; next: number } {
+  const parsed = parseEntry(directory, at, true);
+  const data = view(directory);
+  const packedSize = data.getUint32(at + 20, true);
+  const offset = data.getUint32(at + 42, true);
+  if (packedSize === MARKER || offset === MARKER) {
+    throw new ArchiveFormatError('a ZIP64 file is not supported here.');
+  }
+  const member: Member = {
+    name: parsed.entry?.name ?? '',
+    method: data.getUint16(at + 10, true),
+    flags: data.getUint16(at + 8, true),
+    packedSize,
+    offset,
+  };
+  return { member, next: parsed.next };
+}
+
+/** The packed bytes of a member, found through its local header. */
+function packedBytes(bytes: Uint8Array, member: Member): Uint8Array {
+  const data = view(bytes);
+  if (
+    member.offset + LOCAL_SIZE > bytes.length ||
+    data.getUint32(member.offset, true) !== LOCAL_SIG
+  ) {
+    throw new ArchiveFormatError('a file in the ZIP is damaged.');
+  }
+  const start =
+    member.offset +
+    LOCAL_SIZE +
+    data.getUint16(member.offset + 26, true) +
+    data.getUint16(member.offset + 28, true);
+  if (start + member.packedSize > bytes.length) {
+    throw new ArchiveFormatError('a file in the ZIP is cut short.');
+  }
+  return bytes.subarray(start, start + member.packedSize);
+}
+
+/** Joins the pieces into one array. */
+function join(chunks: readonly Uint8Array[], length: number): Uint8Array {
+  const out = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
+}
+
+/**
+ * Inflates raw deflate data, counting what comes out. It stops with a limit error as soon as the
+ * count passes `budget`, whatever the headers of the file claim, so that a compression bomb is
+ * never expanded.
+ */
+async function inflate(packed: Uint8Array, budget: number): Promise<Uint8Array> {
+  const source = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(packed);
+      controller.close();
+    },
+  });
+  const stream = source.pipeThrough(
+    new DecompressionStream('deflate-raw') as unknown as ReadableWritablePair<
+      Uint8Array,
+      Uint8Array
+    >
+  );
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > budget) {
+        await reader.cancel();
+        throw new ArchiveLimitError('the file unpacks to more data than is read here.');
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (error instanceof ArchiveLimitError) throw error;
+    throw new ArchiveFormatError('a file in the ZIP is damaged.', { cause: error });
+  }
+  return join(chunks, length);
+}
+
+/** One member unpacked, with at most `budget` bytes. */
+async function unpackMember(bytes: Uint8Array, member: Member, budget: number) {
+  if ((member.flags & 0x41) !== 0 || member.method === 99) {
+    throw new ArchiveEncryptedError('the ZIP is encrypted.');
+  }
+  const packed = packedBytes(bytes, member);
+  if (packed.length === 0) return packed;
+  if (member.method === 0) {
+    if (packed.length > budget) {
+      throw new ArchiveLimitError('the file unpacks to more data than is read here.');
+    }
+    return packed;
+  }
+  if (member.method !== 8) throw new ArchiveFormatError('the ZIP uses a packing that is not read.');
+  return inflate(packed, budget);
+}
+
+export interface UnzipLimits {
+  /** The most bytes all files together may unpack to, counted while unpacking. */
+  readonly maxTotalBytes: number;
+  readonly maxEntries: number;
+}
+
+/**
+ * Unpacks every file of a ZIP that is in memory and hands it to `visit`, which may throw to stop.
+ * Names are as stored; folders are skipped. The total of what is unpacked is counted as the data
+ * comes out of the decompressor and is never taken from the sizes in the file.
+ */
+export async function unzip(
+  bytes: Uint8Array,
+  limits: UnzipLimits,
+  visit: (name: string, data: Uint8Array) => void
+): Promise<void> {
+  const source = memorySource(bytes);
+  const length = Math.min(bytes.length, TAIL_BYTES);
+  if (length < EOCD_SIZE) throw new ArchiveFormatError('this is not a ZIP archive.');
+  const start = bytes.length - length;
+  const tail: Tail = { bytes: bytes.subarray(start), start };
+  const where = await locateDirectory(source, tail);
+  const directory = await readDirectory(source, tail, where, {
+    ...DEFAULT_LIMITS,
+    maxEntries: limits.maxEntries,
+  });
+  let remaining = limits.maxTotalBytes;
+  let count = 0;
+  for (let at = 0; at < directory.length;) {
+    const { member, next } = memberAt(directory, at);
+    at = next;
+    if (++count > limits.maxEntries) throw new ArchiveLimitError('the ZIP has too many files.');
+    if (entryKind(member.name) === 'directory') continue;
+    const data = await unpackMember(bytes, member, remaining);
+    remaining -= data.length;
+    visit(member.name, data);
+  }
 }

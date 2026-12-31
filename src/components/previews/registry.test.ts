@@ -50,6 +50,15 @@ describe('viewer registry', () => {
     expect(isMultiRequest('photo')).toBe(false);
   });
 
+  it('caps a Word or Excel file at 10 MB, read with one GET', () => {
+    for (const kind of ['word', 'sheet'] as const) {
+      expect(previewCap(kind)).toBe(10 * 1024 * 1024);
+      expect(overCap(kind, 10 * 1024 * 1024)).toBe(false);
+      expect(overCap(kind, 10 * 1024 * 1024 + 1)).toBe(true);
+      expect(isMultiRequest(kind)).toBe(false);
+    }
+  });
+
   it('marks the players as needing more than one request', () => {
     expect(isMultiRequest('video')).toBe(true);
     expect(isMultiRequest('audio')).toBe(true);

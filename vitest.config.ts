@@ -1,12 +1,14 @@
-import { defineConfig } from 'vitest/config'
-import react from '@vitejs/plugin-react'
-import { resolve } from 'path'
+import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+import { resolve } from 'path';
 
 export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
+      // the tests run the build a browser gets (it reads an ArrayBuffer and never opens linked files)
+      mammoth: resolve(__dirname, 'node_modules/mammoth/mammoth.browser.js'),
     },
   },
   test: {
@@ -19,12 +21,7 @@ export default defineConfig({
       reporter: ['text', 'lcov', 'html'],
       reportsDirectory: './coverage',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: [
-        'src/**/*.{test,spec}.{ts,tsx}',
-        'src/test/**',
-        'src/entries/**',
-        'src/types/**',
-      ],
+      exclude: ['src/**/*.{test,spec}.{ts,tsx}', 'src/test/**', 'src/entries/**', 'src/types/**'],
     },
   },
-})
+});

@@ -137,7 +137,9 @@ function libheifNotice(version: string): string {
     '',
     '- libheif 1.23.x (https://github.com/strukturag/libheif). The package says its major and minor',
     '  version follow the libheif it builds; the exact release is named in its install script',
-    '  (https://github.com/catdad-experiments/libheif-js/blob/v' + version + '/scripts/install.js).',
+    '  (https://github.com/catdad-experiments/libheif-js/blob/v' +
+      version +
+      '/scripts/install.js).',
     '- libde265 1.0.15, the HEVC decoder (https://github.com/strukturag/libde265). The version is the',
     '  one the WASM file reports. Source: https://github.com/strukturag/libde265/releases/tag/v1.0.15',
     '',
@@ -177,9 +179,88 @@ function libheifAssets(): Plugin {
   };
 }
 
+// mammoth turns a Word file into HTML in the Word worker, and carries code of other packages with
+// it: its own dependencies, and the ones that JSZip's prebuilt script contains. The worker is a
+// bundle, so their licence texts ship in one file next to it. Read from the packages, never
+// copied by hand, and a package that has no licence file fails the build.
+const OFFICE_PACKAGES = [
+  'mammoth',
+  '@xmldom/xmldom',
+  'base64-js',
+  'dingbat-to-unicode',
+  'jszip',
+  'lop',
+  'option',
+  'underscore',
+  'xmlbuilder',
+  // inside the prebuilt script of JSZip
+  'pako',
+  'lie',
+  'immediate',
+  'readable-stream',
+  'setimmediate',
+  'core-util-is',
+  'inherits',
+  'isarray',
+  'process-nextick-args',
+  'safe-buffer',
+  'string_decoder',
+  'util-deprecate',
+];
+const LICENSE_FILES = ['LICENSE', 'LICENSE.txt', 'LICENSE.markdown', 'license.md'];
+
+function licenseText(dir: string): string {
+  const file = LICENSE_FILES.find((name) => existsSync(join(dir, name)));
+  if (file) return readFileSync(join(dir, file), 'utf8').trim();
+  // isarray states its licence in the README only
+  const readme = existsSync(join(dir, 'README.md'))
+    ? readFileSync(join(dir, 'README.md'), 'utf8')
+    : '';
+  const at = readme.indexOf('## License');
+  if (at === -1) throw new Error(`no licence text found in ${dir}`);
+  return readme.slice(at).trim();
+}
+
+function officeLicenses(): string {
+  const parts = OFFICE_PACKAGES.map((name) => {
+    const dir = resolve(__dirname, 'node_modules', name);
+    const info = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
+      version: string;
+      license: string;
+    };
+    return `${name} ${info.version} (${info.license})\n${'='.repeat(60)}\n${licenseText(dir)}\n`;
+  });
+  return [
+    'Licences of the code in the Word and Excel viewers: mammoth 1.13.1 and what it contains.',
+    'JSZip is dual licensed (MIT or GPL-3.0-or-later) and is used under the MIT licence.',
+    '',
+    ...parts,
+  ].join('\n');
+}
+
+function officeAssets(): Plugin {
+  return {
+    name: 'office-assets',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'scripts/office/LICENSES.txt',
+        source: officeLicenses(),
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss(), transferShTemplates(), pdfjsAssets(), libheifAssets()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    transferShTemplates(),
+    pdfjsAssets(),
+    libheifAssets(),
+    officeAssets(),
+  ],
   root: 'src',
   publicDir: '../public',
   resolve: {

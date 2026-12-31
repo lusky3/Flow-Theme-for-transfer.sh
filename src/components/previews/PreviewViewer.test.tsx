@@ -22,6 +22,8 @@ vi.mock('./registry', () => {
     notebook: { ...never, load: () => Promise.resolve({ default: () => <p>notebook viewer</p> }) },
     archive: { ...never, load: () => Promise.resolve({ default: () => <p>archive viewer</p> }) },
     pdf: { ...never, load: () => Promise.resolve({ default: () => <p>pdf viewer</p> }) },
+    word: { ...never, load: () => Promise.resolve({ default: () => <p>word viewer</p> }) },
+    sheet: { ...never, load: () => Promise.resolve({ default: () => <p>sheet viewer</p> }) },
   };
   return {
     VIEWERS,
@@ -65,6 +67,14 @@ describe('PreviewViewer', () => {
     expect(await screen.findByText('notebook viewer')).toBeInTheDocument();
     render(<PreviewViewer kind="photo" {...props} />);
     expect(await screen.findByText('photo viewer')).toBeInTheDocument();
+  });
+
+  it('shows the Word and Excel viewers', async () => {
+    const { unmount } = render(<PreviewViewer kind="word" {...props} />);
+    expect(await screen.findByText('word viewer')).toBeInTheDocument();
+    unmount();
+    render(<PreviewViewer kind="sheet" {...props} />);
+    expect(await screen.findByText('sheet viewer')).toBeInTheDocument();
   });
 
   it('shows the card when the viewer chunk fails to load', async () => {

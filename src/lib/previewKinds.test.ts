@@ -58,6 +58,40 @@ describe('photo kind', () => {
   ]);
 });
 
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+describe('Word and Excel kinds', () => {
+  check([
+    ['a.docx', DOCX, 'word'],
+    ['report', DOCX, 'word'],
+    ['a.docx', '', 'word'],
+    ['A.DOCX', 'application/octet-stream', 'word'],
+    ['a.docx', 'application/zip', 'word'],
+    ['a.docx', 'application/x-zip-compressed', 'word'],
+    ['a.xlsx', XLSX, 'sheet'],
+    ['data', XLSX, 'sheet'],
+    ['a.xlsx', '', 'sheet'],
+    ['a.xlsx', 'application/zip', 'sheet'],
+    ['a.xlsx', 'application/vnd.ms-excel', 'generic'],
+    ['a.doc', 'application/msword', 'generic'],
+    ['a.doc', DOCX, 'generic'],
+    ['a.xls', '', 'generic'],
+    ['a.xls', XLSX, 'generic'],
+    ['a.docm', 'application/vnd.ms-word.document.macroEnabled.12', 'generic'],
+    ['a.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12', 'generic'],
+    ['a.xlsb', '', 'generic'],
+    ['a.pptx', '', 'generic'],
+    ['a.odt', 'application/vnd.oasis.opendocument.text', 'generic'],
+    ['a.docx', 'text/plain', 'code'],
+    ['a.zip', 'application/zip', 'archive'],
+  ]);
+
+  it('is never sniffed as text', () => {
+    expect(shouldSniffText({ filename: 'a.docx', contentType: '' } as never)).toBe(false);
+  });
+});
+
 describe('kind from file name when the server sends no type', () => {
   // A server with no type list: these arrive with an empty type.
   check([
