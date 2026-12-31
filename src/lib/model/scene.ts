@@ -66,6 +66,8 @@ const MOVING_BUDGET_MS = 25;
 const IDLE_MS = 100;
 /** The most the ratio grows in one step, so that a time that was measured too short cannot cause a jump. */
 const MAX_GROWTH = 4;
+/** During a gesture the ratio is lowered only when the estimate asks for this many times less. */
+const FAR_TOO_MUCH = 4;
 /** A step that would grow the ratio less than this is not worth a drawing. */
 const MIN_GROWTH = 1.1;
 
@@ -201,6 +203,8 @@ export class ModelScene {
   private samples: Sample[] = [];
   /** What drawing cost when the picture last settled, to choose a ratio for the next gesture. */
   private cost: DrawCost | null = null;
+  /** The ratio the home view settled at and what it cost to draw, for the next reset. */
+  private home: { readonly ratio: number; readonly cost: DrawCost } | null = null;
   private readonly resizer: () => void;
   private readonly stopObserving: () => void;
   private readonly lost: (event: Event) => void;
@@ -285,9 +289,12 @@ export class ModelScene {
   private moved(reset = false): void {
     this.place();
     this.cancelSteps();
-    if (!this.moving) {
+    if (reset || !this.moving) {
       this.moving = true;
       this.setRatio(reset ? this.resetRatio() : this.movingRatio());
+    } else if (this.estimatedRatio() * FAR_TOO_MUCH < this.ratio) {
+      // deep inside a dense model, where one drawing at this ratio could take seconds
+      this.setRatio(this.movingRatio());
     }
     clearTimeout(this.idleTimer);
     // while drawing is slow the next turn arrives late, so the wait grows with the time of a drawing
@@ -296,7 +303,12 @@ export class ModelScene {
       () => {
         this.idleTimer = undefined;
         this.moving = false;
-        this.settle(false);
+        if (this.home && this.isHome() && this.ratio === this.home.ratio) {
+          // a reset has drawn the picture that had settled before: there is nothing to try again
+          this.cost = this.home.cost;
+        } else {
+          this.settle(false);
+        }
       },
       IDLE_MS + 2 * frame
     );
@@ -342,6 +354,8 @@ export class ModelScene {
    * the last measured drawing allows it, and the picture does not go soft and sharpen again.
    */
   private resetRatio(): number {
+    // the home view was drawn before, at a ratio that was measured to be fast enough
+    if (this.home) return Math.min(this.home.ratio, this.wantedRatio());
     if (!this.cost) return this.movingRatio();
     const allowed = ratioWithin(this.cost, STILL_BUDGET_MS);
     return Math.max(LEAST_RATIO, Math.min(this.ratio, this.estimatedRatio(), allowed));
@@ -356,11 +370,18 @@ export class ModelScene {
   private settle(first: boolean): void {
     this.cancelSteps();
     this.samples = [];
-    if (first) this.setRatio(this.estimatedRatio());
-    else if (this.cost) {
+    if (first) {
+      this.home = null;
+      this.setRatio(this.estimatedRatio());
+    } else if (this.cost) {
       // The view changed, but what a drawing cost before is known. Zooming in can make drawing several
       // times slower, so start where an eighth of the budget is predicted, and let the steps go on.
-      const start = Math.min(this.wantedRatio(), ratioWithin(this.cost, STILL_BUDGET_MS / 8));
+      // The estimate knows the new view: it holds the start back when many more parts now cover the picture.
+      const start = Math.min(
+        this.wantedRatio(),
+        this.estimatedRatio(),
+        ratioWithin(this.cost, STILL_BUDGET_MS / 8)
+      );
       this.setRatio(Math.max(this.ratio, snapped(start, this.wantedRatio())));
     }
     if (!this.model) {
@@ -385,11 +406,18 @@ export class ModelScene {
     });
   }
 
+  private isHome(): boolean {
+    const home = homeView(this.fit);
+    const { theta, phi, radius } = this.view;
+    return theta === home.theta && phi === home.phi && radius === home.radius;
+  }
+
   private stepDone(ms: number): void {
     this.samples.push({ ratio: this.ratio, ms });
     const cost = drawCost(this.samples);
     this.cost = cost;
     const wanted = this.wantedRatio();
+    if (cost && this.isHome()) this.home = { ratio: this.ratio, cost };
     if (!cost || this.ratio >= wanted - 0.01) return;
     const next = Math.min(
       wanted,

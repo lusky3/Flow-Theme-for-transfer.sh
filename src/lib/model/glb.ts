@@ -26,8 +26,8 @@ export const GLB_LIMITS = {
    * each part is done on the page's own thread. Measured in Chromium on a software renderer, a
    * scene of 49,000 parts blocked the page for 0.8 to 2.9 seconds on each redraw (spread out) and
    * for more than 5 seconds (stacked), and stacked scenes of 15,000 parts and more sometimes did not
-   * answer at all. At 10,000 parts no redraw blocked for more than 0.3 seconds, spread out or stacked,
-   * with the display at 2x (see README.md).
+   * answer at all. At 10,000 parts a redraw blocks for up to 0.4 seconds when they are spread out, and
+   * for a little over a second when they are all piled up in one place and seen from inside.
    */
   parts: 10_000,
   /** Nodes that are visited from the scene, counting a node once for every way to reach it. */

@@ -345,7 +345,7 @@ describe('the ratio of a picture that is still, and of one that moves', () => {
     expect(renderer().pixelRatio).toBe(still);
   });
 
-  it('keeps the ratio when the view is reset and the last drawing allows it, and lowers it when it does not', async () => {
+  it('goes back to the ratio of the home view when the view is reset, however slow another view was', async () => {
     FakeRenderer.cost = (ratio) => 100 * ratio ** 2;
     const scene = make();
     scene.show(model());
@@ -360,16 +360,13 @@ describe('the ratio of a picture that is still, and of one that moves', () => {
     expect(renderer().ratios.slice(before)).toEqual([]);
     await settled();
     expect(renderer().pixelRatio).toBe(still);
-    // a drawing that took too long to repeat at this ratio is drawn smaller, as for any gesture
-    FakeRenderer.cost = (ratio) => 1000 * ratio ** 2;
-    scene.zoomBy(1.2);
-    await settled();
-    const slow = renderer().pixelRatio;
+    // inside the model drawing is far slower, so that view is softer; the home view is not
     FakeRenderer.cost = (ratio) => 6000 * ratio ** 2;
-    scene.rotateBy(0.2, 0);
+    scene.zoomBy(0.2);
     await settled();
+    expect(renderer().pixelRatio).toBeLessThan(still);
     scene.reset();
-    expect(renderer().pixelRatio).toBeLessThanOrEqual(slow);
+    expect(renderer().pixelRatio).toBe(still);
   });
 
   it('does not lower the ratio to move a model that is cheap to draw', async () => {
