@@ -55,6 +55,14 @@ const stillPicture = async (): Promise<void> => {
   }
 };
 
+/** Waits for the first picture. It may be drawn more than once, to make it sharp, so the count is not asked for. */
+const firstPicture = async (): Promise<void> => {
+  await waitFor(() => {
+    expect(renders()).toBeGreaterThan(0);
+  });
+  await stillPicture();
+};
+
 beforeEach(() => {
   FakeRenderer.reset();
   run.readMeshInWorker.mockReset();
@@ -159,9 +167,7 @@ describe('ModelPreview: the view', () => {
     serve(new Uint8Array([1]));
     render(<ModelPreview {...props} />);
     const view = await viewer();
-    await waitFor(() => {
-      expect(renders()).toBe(1);
-    });
+    await firstPicture();
     for (const key of [
       'ArrowLeft',
       'ArrowRight',
@@ -201,9 +207,7 @@ describe('ModelPreview: the view', () => {
     serve(new Uint8Array([1]));
     render(<ModelPreview {...props} />);
     await viewer();
-    await waitFor(() => {
-      expect(renders()).toBe(1);
-    });
+    await firstPicture();
     const toolbar = screen.getByRole('toolbar', { name: 'View controls' });
     const labels = [
       'Rotate left',
@@ -218,31 +222,34 @@ describe('ModelPreview: the view', () => {
       const before = renders();
       fireEvent.click(screen.getByRole('button', { name: label }));
       await waitFor(() => {
-        expect(renders()).toBe(before + 1);
+        // the picture may already have been drawn again to make it sharp
+        expect(renders()).toBeGreaterThan(before);
       });
+      await stillPicture();
     }
     expect(toolbar.querySelectorAll('button')).toHaveLength(labels.length);
-  });
+  }, 20_000);
 
   it('turns with a drag and zooms with the wheel, and tells a phone how to scroll past it', async () => {
     serve(new Uint8Array([1]));
     render(<ModelPreview {...props} />);
     const view = await viewer();
-    await waitFor(() => {
-      expect(renders()).toBe(1);
-    });
+    await firstPicture();
     const down = new MouseEvent('pointerdown', { clientX: 10, clientY: 10, bubbles: true });
     Object.assign(down, { pointerId: 1, pointerType: 'touch' });
     const move = new MouseEvent('pointermove', { clientX: 60, clientY: 10, bubbles: true });
     Object.assign(move, { pointerId: 1, pointerType: 'touch' });
+    const still = renders();
     view.dispatchEvent(down);
     view.dispatchEvent(move);
     await waitFor(() => {
-      expect(renders()).toBe(2);
+      expect(renders()).toBeGreaterThan(still);
     });
+    await stillPicture();
+    const dragged = renders();
     fireEvent.wheel(view, { deltaY: 100 });
     await waitFor(() => {
-      expect(renders()).toBe(3);
+      expect(renders()).toBeGreaterThan(dragged);
     });
     expect(screen.getByText(/On a phone, drag sideways to rotate/)).toBeInTheDocument();
     expect(view).toHaveClass('touch-pan-y');
