@@ -215,6 +215,29 @@ describe('limits', () => {
     expect(workbook.skippedSheets).toBe(3);
   });
 
+  it('leaves out hidden and very hidden sheets and counts them', async () => {
+    const workbook = await read([
+      { name: 'Shown', xml: '<sheetData><row><c><v>1</v></c></row></sheetData>' },
+      { name: 'Secret', state: 'hidden', xml: '<sheetData/>' },
+      { name: 'Deep', state: 'veryHidden', xml: '<sheetData/>' },
+      { name: 'Also', state: 'visible', xml: '<sheetData/>' },
+    ]);
+    expect(workbook.sheets.map((s) => s.name)).toEqual(['Shown', 'Also']);
+    expect(workbook.hiddenSheets).toBe(2);
+    expect(workbook.skippedSheets).toBe(0);
+  });
+
+  it('shows the formula of a cell that has no saved result, as openpyxl writes them', async () => {
+    const { sheets } = await read([
+      {
+        name: 'S',
+        xml: `<sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="C1"><f>A1+B1</f><v></v></c><c r="D1"><f>SUM(A1:B1)</f></c><c r="E1" t="str"><f>"x"&amp;A1</f><v></v></c><c r="F1"><f>A1*2</f><v>2</v></c></row></sheetData>`,
+      },
+    ]);
+    // E1 is a text result that is empty, as Excel saves it: not a missing result
+    expect(sheets[0].rows[0]).toEqual(['1', '2', '=A1+B1', '=SUM(A1:B1)', '', '2']);
+  });
+
   it('shows an empty sheet as no rows', async () => {
     const { sheets } = await read([{ name: 'Empty', xml: '<sheetData/>' }]);
     expect(sheets[0].rows).toEqual([]);

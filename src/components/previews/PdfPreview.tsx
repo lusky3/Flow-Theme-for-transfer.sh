@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useLoadBody } from '../../hooks/useLoadBody';
-import { loadPdfjs, documentOptions, type PdfDocument, type PdfLib } from '../../lib/pdfEngine';
+import {
+  loadPdfjs,
+  documentOptions,
+  isViewerFailure,
+  type PdfDocument,
+  type PdfLib,
+} from '../../lib/pdfEngine';
 import {
   MAX_PDF_PAGES,
   MAX_ZOOM,
@@ -41,6 +47,7 @@ const PASSWORD_FAILURE: Failure = {
 
 function describeOpenError(error: unknown): Failure {
   const name = error instanceof Error ? error.name : '';
+  if (isViewerFailure(error)) return { reason: 'the PDF viewer could not be loaded.' };
   if (name === 'PasswordException') return PASSWORD_FAILURE;
   if (error instanceof TimeoutError) return { reason: 'the PDF took too long to open.' };
   if (name === 'InvalidPDFException' || name === 'FormatError') {

@@ -3,7 +3,7 @@ export interface ArchiveEntry {
   readonly name: string;
   /** Uncompressed size as declared, or null when the archive does not say. */
   readonly size: number | null;
-  /** `YYYY-MM-DD HH:mm`, as stored (ZIP keeps local time, TAR UTC), or null. */
+  /** `YYYY-MM-DD HH:mm`, as stored (ZIP keeps the local time of the machine that made it, TAR and gzip the visitor's local time), or null. */
   readonly date: string | null;
   readonly kind: 'file' | 'directory' | 'link' | 'other';
   readonly encrypted: boolean;
@@ -89,15 +89,12 @@ export function formatDate(
   return `${year}-${two(month)}-${two(day)} ${two(hour)}:${two(minute)}`;
 }
 
-/** The date of a Unix time in seconds, in UTC, or null when it is not a usable time. */
+/**
+ * The date of a Unix time in seconds, in the visitor's local time zone as archive programs show it
+ * (ZIP stores local time already), or null when it is not a usable time.
+ */
 export function dateFromUnix(seconds: number): string | null {
   if (!Number.isFinite(seconds) || seconds < 0 || seconds > 253_402_300_799) return null;
   const d = new Date(seconds * 1000);
-  return formatDate(
-    d.getUTCFullYear(),
-    d.getUTCMonth() + 1,
-    d.getUTCDate(),
-    d.getUTCHours(),
-    d.getUTCMinutes()
-  );
+  return formatDate(d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes());
 }

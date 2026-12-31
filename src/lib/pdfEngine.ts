@@ -16,6 +16,21 @@ function assetUrl(path: string): string {
   return new URL(ASSET_DIR + path, import.meta.url).href;
 }
 
+/** The PDF viewer's own files could not be loaded: the fault is not the visitor's file or browser. */
+export class PdfUnavailableError extends Error {}
+
+/** What PDF.js says when its worker script cannot be loaded or has stopped. */
+const WORKER_FAILURES =
+  /^(?:Setting up fake worker failed|Worker was terminated|No "GlobalWorkerOptions)/;
+
+/** True when an error from PDF.js means the viewer could not be loaded, whatever the file holds. */
+export function isViewerFailure(error: unknown): boolean {
+  return (
+    error instanceof PdfUnavailableError ||
+    (error instanceof Error && WORKER_FAILURES.test(error.message))
+  );
+}
+
 let loading: Promise<PdfLib> | null = null;
 
 /** Loads PDF.js once, on first use. A failed load is not remembered, so a later PDF can try again. */
@@ -27,7 +42,7 @@ export function loadPdfjs(): Promise<PdfLib> {
     })
     .catch((error: unknown) => {
       loading = null;
-      throw error;
+      throw new PdfUnavailableError('PDF.js could not be loaded', { cause: error });
     });
   return loading;
 }

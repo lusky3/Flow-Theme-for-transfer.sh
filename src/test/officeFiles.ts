@@ -139,6 +139,8 @@ export interface SheetSpec {
   readonly name: string;
   /** The `<sheetData>` and anything after it, as XML. */
   readonly xml: string;
+  /** The `state` of the sheet in the workbook: `hidden` or `veryHidden`. */
+  readonly state?: string;
 }
 
 export interface XlsxOptions {
@@ -156,7 +158,10 @@ export function xlsx(sheets: readonly SheetSpec[], options: XlsxOptions = {}): U
     '[Content_Types].xml':
       '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
     'xl/workbook.xml': `<?xml version="1.0"?><workbook ${MAIN} ${R}><workbookPr${options.date1904 ? ' date1904="1"' : ''}/><sheets>${sheets
-      .map((sheet, i) => `<sheet name="${sheet.name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+      .map(
+        (sheet, i) =>
+          `<sheet name="${sheet.name}"${sheet.state ? ` state="${sheet.state}"` : ''} sheetId="${i + 1}" r:id="rId${i + 1}"/>`
+      )
       .join('')}</sheets></workbook>`,
     'xl/_rels/workbook.xml.rels': `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets
       .map(

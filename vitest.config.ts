@@ -13,6 +13,8 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    // dates are shown in local time, so the tests fix the zone (some set their own)
+    env: { TZ: 'UTC' },
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],

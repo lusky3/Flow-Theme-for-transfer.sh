@@ -41,8 +41,24 @@ describe('loadPdfjs after a failed load', () => {
       throw new Error('chunk 404');
     });
     const failing = await import('./pdfEngine');
-    await expect(failing.loadPdfjs()).rejects.toThrow();
+    await expect(failing.loadPdfjs()).rejects.toBeInstanceOf(failing.PdfUnavailableError);
     vi.doMock('pdfjs-dist/legacy/build/pdf.mjs', () => lib);
     await expect(failing.loadPdfjs()).resolves.toHaveProperty('GlobalWorkerOptions');
+  });
+});
+
+describe('isViewerFailure', () => {
+  it('recognises what PDF.js says when its worker script cannot be loaded or has stopped', async () => {
+    const { isViewerFailure, PdfUnavailableError } = await import('./pdfEngine');
+    expect(isViewerFailure(new PdfUnavailableError('x'))).toBe(true);
+    for (const message of [
+      'Setting up fake worker failed: "Failed to fetch dynamically imported module".',
+      'Worker was terminated.',
+      'No "GlobalWorkerOptions.workerSrc" specified.',
+    ]) {
+      expect(isViewerFailure(new Error(message))).toBe(true);
+    }
+    expect(isViewerFailure(new Error('Invalid PDF structure.'))).toBe(false);
+    expect(isViewerFailure('Setting up fake worker failed')).toBe(false);
   });
 });

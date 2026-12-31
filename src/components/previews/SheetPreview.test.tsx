@@ -23,6 +23,7 @@ const sheet = (name: string, rows: string[][], extra = {}) => ({
 const BOOK = {
   ok: true,
   skippedSheets: 0,
+  hiddenSheets: 0,
   sheets: [
     sheet('First', [
       ['h1', 'h2'],
@@ -127,6 +128,7 @@ describe('SheetPreview', () => {
     run.readInWorker.mockResolvedValue({
       ok: true,
       skippedSheets: 4,
+      hiddenSheets: 0,
       sheets: [sheet('Big', [['a']], { totalRows: 100_000, totalColumns: 250 })],
     });
     serve(new Uint8Array([1]));
@@ -140,10 +142,24 @@ describe('SheetPreview', () => {
     );
   });
 
+  it('says how many hidden sheets are not shown', async () => {
+    run.readInWorker.mockResolvedValue({
+      ok: true,
+      skippedSheets: 0,
+      hiddenSheets: 2,
+      sheets: [sheet('Open', [['a']])],
+    });
+    serve(new Uint8Array([1]));
+    render(<SheetPreview {...props} />);
+    expect(await screen.findByText('2 hidden sheets are not shown.')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Secret' })).toBeNull();
+  });
+
   it('names a tab without a name by its place', async () => {
     run.readInWorker.mockResolvedValue({
       ok: true,
       skippedSheets: 0,
+      hiddenSheets: 0,
       sheets: [sheet('', [['a']])],
     });
     serve(new Uint8Array([1]));
@@ -152,7 +168,7 @@ describe('SheetPreview', () => {
   });
 
   it('says a workbook has no sheets', async () => {
-    run.readInWorker.mockResolvedValue({ ok: true, skippedSheets: 0, sheets: [] });
+    run.readInWorker.mockResolvedValue({ ok: true, skippedSheets: 0, hiddenSheets: 0, sheets: [] });
     serve(new Uint8Array([1]));
     render(<SheetPreview {...props} />);
     expect(await screen.findByText('This workbook has no sheets.')).toBeInTheDocument();

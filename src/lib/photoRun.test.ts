@@ -71,7 +71,8 @@ describe('decodeInWorker', () => {
   it('stops a worker that fails or cannot start', async () => {
     const failing = decodeInWorker('tiff', bytes, new AbortController().signal);
     lastWorker().fail();
-    await expect(failing).rejects.toMatchObject({ code: 'unsupported' });
+    // a script that fails to load (aborted request, 404) fires `error` too: the viewer is missing
+    await expect(failing).rejects.toMatchObject({ code: 'unavailable' });
     expect(lastWorker().terminated).toBe(true);
     FakeWorker.failToStart = true;
     await expect(

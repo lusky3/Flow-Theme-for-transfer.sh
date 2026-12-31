@@ -69,7 +69,8 @@ export function decodeInWorker(
     });
     worker.addEventListener('error', () => {
       finish(() => {
-        reject(new PhotoError('unsupported', 'the worker failed'));
+        // a worker script that cannot be loaded is not the photo's fault or the browser's
+        reject(new PhotoError('unavailable', 'the worker failed'));
       });
     });
     const copy = bytes.slice();

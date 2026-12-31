@@ -114,6 +114,12 @@ function SheetView({ result, filename }: OfficeViewProps<Loaded>) {
         )}
         {note && <output className="block text-sm text-gray-600 dark:text-gray-400">{note}</output>}
       </div>
+      {result.hiddenSheets > 0 && (
+        <output className="block text-sm text-gray-600 dark:text-gray-400">
+          {count(result.hiddenSheets)} hidden{' '}
+          {result.hiddenSheets === 1 ? 'sheet is' : 'sheets are'} not shown.
+        </output>
+      )}
       {result.skippedSheets > 0 && (
         <output className="block text-sm text-gray-600 dark:text-gray-400">
           {count(result.skippedSheets)} more sheets are not shown. Download the file to see them.

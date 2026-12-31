@@ -1,4 +1,5 @@
 import { LoadingManager, type Object3D } from 'three';
+import { ModelError } from './errors';
 
 /** Where the loader is sent for anything it would fetch that is not inside the file: nothing at all. */
 const NOTHING = 'data:,';
@@ -13,7 +14,12 @@ const isOwn = (url: string): boolean => /^(?:blob|data):/i.test(url);
  * are removed so the lighting stays neutral.
  */
 export async function loadGlb(bytes: Uint8Array): Promise<Object3D> {
-  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js').catch(
+    (error: unknown) => {
+      // the loader's own file could not be fetched: not a fault of the model
+      throw new ModelError('unavailable', 'the loader could not be loaded', String(error));
+    }
+  );
   const manager = new LoadingManager();
   manager.setURLModifier((url) => (isOwn(url) ? url : NOTHING));
   const gltf = await new GLTFLoader(manager).parseAsync(bytes.slice().buffer, '');

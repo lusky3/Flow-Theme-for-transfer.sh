@@ -17,6 +17,8 @@ export interface Workbook {
   readonly sheets: readonly SheetData[];
   /** Sheets after the first `MAX_SHEETS`, which are not read. */
   readonly skippedSheets: number;
+  /** Sheets the workbook hides (`hidden` or `veryHidden`), which are left out. */
+  readonly hiddenSheets: number;
 }
 
 type Parts = ReadonlyMap<string, Uint8Array>;
@@ -100,6 +102,8 @@ function readCellFormats(parts: Parts): (CellFormat | null)[] {
 interface SheetRef {
   readonly name: string;
   readonly relationship: string;
+  /** True for a sheet that Excel does not show as a tab (`hidden`, `veryHidden`). */
+  readonly hidden: boolean;
 }
 
 /** The names of the sheets, in order, and whether dates count from 1904. */
@@ -111,7 +115,11 @@ function readWorkbookXml(xml: string): { refs: SheetRef[]; is1904: boolean } {
     if (token.name === 'workbookPr')
       is1904 = ['1', 'true'].includes(token.attrs.get('date1904') ?? '');
     if (token.name === 'sheet') {
-      refs.push({ name: token.attrs.get('name') ?? '', relationship: token.attrs.get('id') ?? '' });
+      refs.push({
+        name: token.attrs.get('name') ?? '',
+        relationship: token.attrs.get('id') ?? '',
+        hidden: ['hidden', 'veryHidden'].includes(token.attrs.get('state') ?? ''),
+      });
     }
   }
   return { refs, is1904 };
@@ -170,6 +178,8 @@ function plainNumber(text: string): string {
 }
 
 interface Cell {
+  /** The text of a formula, which is shown when the file stores no result for it. */
+  formula: string;
   type: string;
   style: number;
   value: string;
@@ -188,8 +198,15 @@ function numberText(cell: Cell, context: Context): string {
   return shown ?? plainNumber(cell.value);
 }
 
-/** The text a finished cell shows. */
+/** The text a finished cell shows. A formula with no stored result shows the formula. */
 function cellText(cell: Cell, context: Context): string {
+  const shown = storedText(cell, context);
+  // a formula that Excel saved with the text "" has the type `str`: that empty result is a real one
+  const noResult = shown === '' && cell.type !== 'str' && cell.formula.trim() !== '';
+  return noResult ? `=${decodeEscapes(cell.formula.trim())}` : shown;
+}
+
+function storedText(cell: Cell, context: Context): string {
   if (cell.type === 's') return context.strings.at(Number.parseInt(cell.value, 10)) ?? '';
   if (cell.type === 'inlineStr') return decodeEscapes(cell.inline);
   if (cell.type === 'b') return cell.value.trim() === '1' ? 'TRUE' : 'FALSE';
@@ -208,7 +225,7 @@ class SheetReader {
   private row: string[] = [];
   private column = -1;
   private cell: Cell | null = null;
-  private field: 'v' | 't' | null = null;
+  private field: 'v' | 't' | 'f' | null = null;
   private inInline = false;
   full = false;
 
@@ -219,6 +236,7 @@ class SheetReader {
     else if (token.type === 'close') this.close(token.name);
     else if (this.cell && this.field === 'v') this.cell.value += token.text;
     else if (this.cell && this.field === 't') this.cell.inline += token.text;
+    else if (this.cell && this.field === 'f') this.cell.formula += token.text;
   }
 
   private open(token: Extract<XmlToken, { type: 'open' }>): void {
@@ -238,9 +256,10 @@ class SheetReader {
     }
   }
 
-  /** `v` holds the value of a cell, and `t` inside `is` the text of an inline string. */
+  /** `v` holds the value of a cell, `f` its formula, and `t` inside `is` the text of an inline string. */
   private startField(name: string): void {
     if (name === 'v' && this.cell) this.field = 'v';
+    else if (name === 'f' && this.cell) this.field = 'f';
     else if (name === 't' && this.inInline) this.field = 't';
   }
 
@@ -267,11 +286,12 @@ class SheetReader {
       style: Number.parseInt(attrs.get('s') ?? '0', 10) || 0,
       value: '',
       inline: '',
+      formula: '',
     };
   }
 
   private close(name: string): void {
-    if (name === 'v' || name === 't') this.field = null;
+    if (name === 'v' || name === 't' || name === 'f') this.field = null;
     else if (name === 'is') this.inInline = false;
     else if (name === 'c') this.endCell();
     else if (name === 'row') this.endRow();
@@ -387,10 +407,15 @@ export function readWorkbook(parts: Parts, cut: ReadonlySet<string> = new Set())
     is1904,
   };
   const sheets: SheetData[] = [];
-  for (const ref of refs.slice(0, MAX_SHEETS)) {
+  const shown = refs.filter((ref) => !ref.hidden);
+  for (const ref of shown.slice(0, MAX_SHEETS)) {
     const path = relationships.sheets.get(ref.relationship) ?? '';
     const xml = partText(parts, path);
     if (xml !== null) sheets.push(readSheet(xml, ref.name, context, cut.has(path)));
   }
-  return { sheets, skippedSheets: Math.max(0, refs.length - MAX_SHEETS) };
+  return {
+    sheets,
+    skippedSheets: Math.max(0, shown.length - MAX_SHEETS),
+    hiddenSheets: refs.length - shown.length,
+  };
 }
