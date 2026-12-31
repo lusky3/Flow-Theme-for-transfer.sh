@@ -59,6 +59,17 @@ describe('viewer registry', () => {
     }
   });
 
+  it('caps a font at 10 MB and a 3D model at 25 MB, each read with one GET', () => {
+    expect(previewCap('font')).toBe(10 * 1024 * 1024);
+    expect(overCap('font', 10 * 1024 * 1024 + 1)).toBe(true);
+    expect(previewCap('model')).toBe(25 * 1024 * 1024);
+    expect(overCap('model', 25 * 1024 * 1024)).toBe(false);
+    expect(overCap('model', 25 * 1024 * 1024 + 1)).toBe(true);
+    expect(isMultiRequest('font')).toBe(false);
+    expect(isMultiRequest('model')).toBe(false);
+    expect(overLimitedCap('model', 10 ** 12)).toBe(false);
+  });
+
   it('marks the players as needing more than one request', () => {
     expect(isMultiRequest('video')).toBe(true);
     expect(isMultiRequest('audio')).toBe(true);

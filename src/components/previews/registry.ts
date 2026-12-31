@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react';
 import {
+  MAX_FONT_BYTES,
   MAX_LIMITED_ARCHIVE_BYTES,
+  MAX_MODEL_BYTES,
   MAX_NOTEBOOK_BYTES,
   MAX_OFFICE_BYTES,
   MAX_PDF_PREVIEW_BYTES,
@@ -94,6 +96,16 @@ export const VIEWERS: Record<Exclude<PreviewKind, 'generic'>, ViewerSpec> = {
   sheet: {
     load: () => import('./SheetPreview').then((m) => ({ default: m.SheetPreview })),
     maxBytes: MAX_OFFICE_BYTES,
+    multiRequest: false,
+  },
+  font: {
+    load: () => import('./FontPreview').then((m) => ({ default: m.FontPreview })),
+    maxBytes: MAX_FONT_BYTES,
+    multiRequest: false,
+  },
+  model: {
+    load: () => import('./ModelPreview').then((m) => ({ default: m.ModelPreview })),
+    maxBytes: MAX_MODEL_BYTES,
     multiRequest: false,
   },
   // Reads a large unlimited file in a few range requests; a limited one is read with one GET.

@@ -42,6 +42,42 @@ describe('archives', () => {
   });
 });
 
+describe('font kind', () => {
+  check([
+    ['a.ttf', 'font/ttf', 'font'],
+    ['a.otf', 'font/otf', 'font'],
+    ['a.woff', 'font/woff', 'font'],
+    ['a.woff2', 'font/woff2', 'font'],
+    ['a.ttf', 'application/x-font-ttf', 'font'],
+    ['a.woff', 'application/font-woff', 'font'],
+    ['a.otf', 'application/vnd.ms-opentype', 'font'],
+    ['a.TTF', '', 'font'],
+    ['a.woff2', 'application/octet-stream', 'font'],
+    ['a.bin', 'font/woff2', 'font'],
+    ['a.ttf', 'text/plain', 'code'],
+    ['a.eot', 'application/vnd.ms-fontobject', 'generic'],
+  ]);
+});
+
+describe('model kind', () => {
+  check([
+    ['a.stl', 'model/stl', 'model'],
+    ['a.stl', 'application/sla', 'model'],
+    ['a.stl', 'application/vnd.ms-pki.stl', 'model'],
+    ['a.STL', '', 'model'],
+    ['a.obj', 'model/obj', 'model'],
+    ['a.obj', 'application/x-tgif', 'model'],
+    ['a.obj', 'application/octet-stream', 'model'],
+    ['a.glb', 'model/gltf-binary', 'model'],
+    ['a.glb', 'application/octet-stream', 'model'],
+    ['a.obj', 'text/plain', 'code'],
+    ['a.gltf', 'model/gltf+json', 'code'],
+    ['a.gltf', '', 'code'],
+    ['a.gltf', 'application/octet-stream', 'code'],
+    ['a.mts', 'model/vnd.mts', 'code'],
+  ]);
+});
+
 describe('photo kind', () => {
   check([
     ['IMG_1.HEIC', 'image/heic', 'photo'],

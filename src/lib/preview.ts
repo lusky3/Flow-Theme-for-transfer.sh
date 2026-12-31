@@ -12,6 +12,8 @@ export type PreviewKind =
   | 'photo'
   | 'word'
   | 'sheet'
+  | 'font'
+  | 'model'
   | 'archive'
   | 'generic';
 
@@ -29,6 +31,12 @@ export const MAX_PHOTO_BYTES = 30 * 1024 * 1024;
 
 /** A Word or Excel file is read whole, unpacked and turned into HTML or a table in a worker, so cap the size. */
 export const MAX_OFFICE_BYTES = 10 * 1024 * 1024;
+
+/** A font is read whole and given to the browser to load, so cap the size. */
+export const MAX_FONT_BYTES = 10 * 1024 * 1024;
+
+/** A 3D model is read whole and parsed in a worker, so cap the size (and, for the viewer, the triangles). */
+export const MAX_MODEL_BYTES = 25 * 1024 * 1024;
 
 /**
  * A file with a download limit is listed from one whole GET, so only a small archive is offered.
@@ -52,7 +60,7 @@ const CODE_EXTENSIONS = words(`
   tf tfvars hcl proto graphql gql sol tex sty cls bib srt vtt ass ssa sub adoc asciidoc rst org
   textile nix tsv gitignore gitattributes gitmodules dockerignore npmignore editorconfig npmrc
   nvmrc prettierrc eslintrc babelrc browserslistrc bashrc zshrc profile bash_profile zprofile
-  inputrc vimrc gemfile rakefile procfile vagrantfile justfile brewfile podfile cartfile
+  gltf inputrc vimrc gemfile rakefile procfile vagrantfile justfile brewfile podfile cartfile
   lock sum mod ignore
 `);
 
@@ -159,6 +167,29 @@ function officeKind(type: string, ext: string): PreviewKind | null {
   return ext === 'xlsx' ? 'sheet' : null;
 }
 
+const FONT_EXTENSIONS = words('ttf otf woff woff2');
+const MODEL_EXTENSIONS = words('stl obj glb');
+/** Types a host gives a 3D model, besides the `model/` ones: `.obj` is often `application/x-tgif`. */
+const MODEL_TYPES = words(
+  'application/sla application/vnd.ms-pki.stl application/x-stl application/x-tgif application/wavefront-obj application/x-wavefront-obj'
+);
+
+/** True for a type that names a font: `font/woff2`, `application/x-font-ttf`, `application/vnd.ms-opentype`. */
+const isFontType = (type: string): boolean =>
+  type.startsWith('font/') || type.includes('-font-') || type.endsWith('opentype');
+
+/** A font (`ttf`, `otf`, `woff`, `woff2`), by type, or by name when the type is empty, generic or a font type. */
+function isFont(type: string, ext: string): boolean {
+  if (isFontType(type) || type.endsWith('font-woff') || type.endsWith('font-sfnt')) return true;
+  return FONT_EXTENSIONS.has(ext) && isUntrusted(type);
+}
+
+/** A 3D model (`stl`, `obj`, `glb`), by name when the type is empty, generic or a model type; `.gltf` stays JSON source. */
+function isModel(type: string, ext: string): boolean {
+  if (!MODEL_EXTENSIONS.has(ext)) return false;
+  return isUntrusted(type) || type.startsWith('model/') || MODEL_TYPES.has(type);
+}
+
 function nameMediaKind(ext: string): PreviewKind | null {
   if (IMAGE_EXTENSIONS.has(ext)) return 'image';
   if (VIDEO_EXTENSIONS.has(ext)) return 'video';
@@ -246,6 +277,8 @@ export function resolvePreviewKind(config: PreviewInput): PreviewKind {
   if (isPhoto(type, ext)) return 'photo';
   const office = officeKind(type, ext);
   if (office) return office;
+  if (isFont(type, ext)) return 'font';
+  if (isModel(type, ext)) return 'model';
   const media = mediaKind(type, ext);
   if (media) return media;
   if (isPdf(type, ext)) return 'pdf';

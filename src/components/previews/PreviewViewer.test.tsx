@@ -24,6 +24,8 @@ vi.mock('./registry', () => {
     pdf: { ...never, load: () => Promise.resolve({ default: () => <p>pdf viewer</p> }) },
     word: { ...never, load: () => Promise.resolve({ default: () => <p>word viewer</p> }) },
     sheet: { ...never, load: () => Promise.resolve({ default: () => <p>sheet viewer</p> }) },
+    font: { ...never, load: () => Promise.resolve({ default: () => <p>font viewer</p> }) },
+    model: { ...never, load: () => Promise.resolve({ default: () => <p>model viewer</p> }) },
   };
   return {
     VIEWERS,
@@ -52,6 +54,13 @@ describe('PreviewViewer', () => {
   it('shows the PDF viewer for a pdf', async () => {
     render(<PreviewViewer kind="pdf" {...props} />);
     expect(await screen.findByText('pdf viewer')).toBeInTheDocument();
+  });
+
+  it('shows the font and the 3D model viewers', async () => {
+    render(<PreviewViewer kind="font" {...props} />);
+    expect(await screen.findByText('font viewer')).toBeInTheDocument();
+    render(<PreviewViewer kind="model" {...props} />);
+    expect(await screen.findByText('model viewer')).toBeInTheDocument();
   });
 
   it('shows the archive viewer for an archive', async () => {
