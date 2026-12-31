@@ -6,7 +6,7 @@
 **Tagline**: "File Sharing, Beautifully Simplified"  
 **Description**: The Flow theme for transfer.sh  
 **Version**: 1.0.0  
-**License**: MIT  
+**License**: Apache-2.0  
 
 ## ✨ What is Flow?
 
@@ -189,7 +189,7 @@ Flow is open source and welcomes contributions:
 
 ## 📄 License
 
-MIT License - Free to use, modify, and distribute
+Apache License 2.0 - Free to use, modify, and distribute
 
 ## 🙏 Credits
 

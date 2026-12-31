@@ -3,7 +3,7 @@
 [![CI](https://github.com/lusky3/Flow-Theme-for-transfer.sh/actions/workflows/ci.yml/badge.svg)](https://github.com/lusky3/Flow-Theme-for-transfer.sh/actions/workflows/ci.yml)
 [![Release](https://github.com/lusky3/Flow-Theme-for-transfer.sh/actions/workflows/release.yml/badge.svg)](https://github.com/lusky3/Flow-Theme-for-transfer.sh/actions/workflows/release.yml)
 [![GitHub release](https://img.shields.io/github/v/release/lusky3/Flow-Theme-for-transfer.sh)](https://github.com/lusky3/Flow-Theme-for-transfer.sh/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Node.js](https://img.shields.io/badge/node-%5E22.22.2%20%7C%7C%20%5E24.15.0%20%7C%7C%20%3E%3D26-brightgreen)](https://nodejs.org/)
 [![GitHub stars](https://img.shields.io/github/stars/lusky3/Flow-Theme-for-transfer.sh)](https://github.com/lusky3/Flow-Theme-for-transfer.sh/stargazers)
 
@@ -196,12 +196,12 @@ Assets are placed in `scripts/` and `styles/` directories to match the paths ser
 
 ## Third-party components
 
-- **libheif-js 1.23.7** (LGPL-3.0), source: <https://github.com/catdad-experiments/libheif-js/tree/v1.23.7>. It decodes HEIC and HEIF photos. It is not merged into the theme: the unmodified `libheif.js` and `libheif.wasm` ship as files of their own in `scripts/libheif/`, with the licence texts (`LICENSE`, `LICENSE-libheif`) and a `NOTICE.txt`, and the photo worker loads them by address when a HEIC photo is opened. To use another build of the library, replace those two files; nothing else has to change. The release archive (`dist/`) contains all of them. The rest of the theme stays Apache-2.0.
+- **libheif-js 1.23.7** (LGPL-3.0), source: <https://github.com/catdad-experiments/libheif-js/tree/v1.23.7>. `libheif.wasm` also contains **libheif** 1.23.x (LGPL-3.0, <https://github.com/strukturag/libheif>; the package says its major and minor version follow libheif, and names the exact release in its [install script](https://github.com/catdad-experiments/libheif-js/blob/v1.23.7/scripts/install.js)) and **libde265** 1.0.15 (LGPL-3.0, the HEVC decoder, <https://github.com/strukturag/libde265/releases/tag/v1.0.15>, the version the WASM file reports). It decodes HEIC and HEIF photos. It is not merged into the theme: the unmodified `libheif.js` and `libheif.wasm` ship as files of their own in `scripts/libheif/`, with the licence texts (`LICENSE`, `LICENSE-libheif`) and a `NOTICE.txt`, and the photo worker loads them by address when a HEIC photo is opened. To use another build of the library, replace those two files; nothing else has to change. The release archive (`dist/`) contains all of them. The rest of the theme stays Apache-2.0.
 - **PDF.js** (Apache-2.0), see the PDF entry above, and **utif2** (MIT, bundled in the photo worker).
 
 ## License
 
-MIT
+Apache-2.0, see [LICENSE](LICENSE).
 
 ## AI Usage Disclaimer
 

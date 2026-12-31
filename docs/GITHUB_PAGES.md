@@ -123,4 +123,4 @@ Guidelines: Maintain accessibility, keep JS minimal, test multiple browsers, opt
 
 ---
 
-**Live**: <https://lusky3.github.io/Flow-Theme-for-transfer.sh/> | **License**: MIT
+**Live**: <https://lusky3.github.io/Flow-Theme-for-transfer.sh/> | **License**: Apache-2.0

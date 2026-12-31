@@ -69,4 +69,4 @@ node validate.js      # Validate site quality (15 checks)
 
 ---
 
-**Live**: <https://lusky3.github.io/Flow-Theme-for-transfer.sh/> | **License**: MIT
+**Live**: <https://lusky3.github.io/Flow-Theme-for-transfer.sh/> | **License**: Apache-2.0
