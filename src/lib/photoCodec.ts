@@ -1,5 +1,6 @@
 import * as UTIF from 'utif2';
 import {
+  HeifLoadError,
   PhotoError,
   orientation,
   readTiffHeader,
@@ -61,7 +62,10 @@ function check(width: number, height: number, max: number) {
 
 async function decodeHeic(job: PhotoJob, load: HeifLoader): Promise<Raster> {
   const lib = await load(job).catch((error: unknown) => {
-    throw new PhotoError('unsupported', String(error));
+    throw new PhotoError(
+      error instanceof HeifLoadError ? 'unavailable' : 'unsupported',
+      String(error)
+    );
   });
   const images = new lib.HeifDecoder().decode(job.bytes);
   try {

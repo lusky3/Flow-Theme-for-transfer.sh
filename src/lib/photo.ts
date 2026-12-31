@@ -284,7 +284,7 @@ export function orientation(code: number, width: number, height: number): Orient
   }
 }
 
-export type PhotoFailure = 'damaged' | 'too-large' | 'unsupported' | 'timeout';
+export type PhotoFailure = 'damaged' | 'too-large' | 'unsupported' | 'timeout' | 'unavailable';
 
 export class PhotoError extends Error {
   constructor(
@@ -297,6 +297,9 @@ export class PhotoError extends Error {
   }
 }
 
+/** Thrown by the worker when `libheif.js` or `libheif.wasm` could not be fetched: the viewer, not the browser or the photo, is at fault. */
+export class HeifLoadError extends Error {}
+
 /** What to tell a visitor who cannot see the photo, as the end of "Preview not available: ...". */
 export function failureReason(code: PhotoFailure, pixels = 0, phone = false): string {
   switch (code) {
@@ -304,6 +307,8 @@ export function failureReason(code: PhotoFailure, pixels = 0, phone = false): st
       return `this photo has ${megapixels(pixels)} megapixels, and ${megapixels(pixelLimit(phone))} is the most that is shown here.`;
     case 'timeout':
       return 'showing this photo took too long.';
+    case 'unavailable':
+      return 'the photo viewer could not be loaded.';
     case 'unsupported':
       return 'this browser cannot show this kind of photo.';
     default:

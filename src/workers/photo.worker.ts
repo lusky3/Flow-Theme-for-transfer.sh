@@ -1,3 +1,4 @@
+import { HeifLoadError } from '../lib/photo';
 import { decodePhoto, type Heif, type PhotoJob } from '../lib/photoCodec';
 
 /**
@@ -5,8 +6,16 @@ import { decodePhoto, type Heif, type PhotoJob } from '../lib/photoCodec';
  * script loads it by address at run time (see vite.config.ts) and never contains it.
  */
 async function loadHeif(job: PhotoJob): Promise<Heif> {
-  importScripts(job.libheifUrl);
-  const wasm = await (await fetch(job.wasmUrl)).arrayBuffer();
+  let wasm: ArrayBuffer;
+  try {
+    importScripts(job.libheifUrl);
+    const response = await fetch(job.wasmUrl);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    wasm = await response.arrayBuffer();
+  } catch (error) {
+    // a file that cannot be fetched is not a reason to blame the browser or the photo
+    throw new HeifLoadError(String(error));
+  }
   return libheif({ wasmBinary: wasm });
 }
 

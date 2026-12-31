@@ -174,6 +174,7 @@ describe('PhotoPreview: failures show the card', () => {
   it.each([
     ['damaged', new PhotoError('damaged', 'x'), /file is damaged/],
     ['unsupported', new PhotoError('unsupported', 'x'), /browser cannot show/],
+    ['unavailable', new PhotoError('unavailable', 'x'), /photo viewer could not be loaded/],
     ['timeout', new PhotoError('timeout', 'x'), /took too long/],
     ['too large', new PhotoError('too-large', 'x', 60_000_000), /60 megapixels/],
     ['unknown', new Error('boom'), /file is damaged/],

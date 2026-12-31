@@ -266,6 +266,7 @@ describe('limits and messages', () => {
     expect(failureReason('too-large', 30_000_000, true)).toContain('25 is the most');
     expect(failureReason('timeout')).toMatch(/too long/);
     expect(failureReason('unsupported')).toMatch(/browser cannot/);
+    expect(failureReason('unavailable')).toBe('the photo viewer could not be loaded.');
     expect(failureReason('damaged')).toMatch(/damaged/);
     const error = new PhotoError('too-large', 'x', 5);
     expect([error.code, error.pixels]).toEqual(['too-large', 5]);

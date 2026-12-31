@@ -1,6 +1,7 @@
 import { photoFixture as fixture } from '../test/photoFixtures';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodePhoto, type Heif, type HeifImage, type PhotoJob } from './photoCodec';
+import { HeifLoadError } from './photo';
 
 interface Drawn {
   size: [number, number];
@@ -192,6 +193,11 @@ describe('decodePhoto of a HEIC', () => {
   it('says unsupported when the library cannot be loaded', async () => {
     const reply = await decodePhoto(heic(), () => Promise.reject(new Error('404')));
     expect(reply).toEqual({ ok: false, code: 'unsupported', pixels: 0 });
+  });
+
+  it('says unavailable when a file of the library could not be fetched', async () => {
+    const reply = await decodePhoto(heic(), () => Promise.reject(new HeifLoadError('404')));
+    expect(reply).toEqual({ ok: false, code: 'unavailable', pixels: 0 });
   });
 
   it('turns an error of any other kind into damaged', async () => {
