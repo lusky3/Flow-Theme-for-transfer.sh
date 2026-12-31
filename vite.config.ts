@@ -298,7 +298,6 @@ function licenseAssets(): Plugin {
       order: 'post',
       handler(_options, bundle) {
         bundled.addBundle(bundle);
-        if (process.env.LICENSE_DEBUG) console.log([...bundled.found.keys()].join('\n'));
         this.emitFile({
           type: 'asset',
           fileName: 'scripts/LICENSES.txt',

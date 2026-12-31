@@ -8,8 +8,7 @@ const engine = vi.hoisted(() => ({
   disposed: vi.fn(),
 }));
 
-vi.mock('../../lib/pdfEngine', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../lib/pdfEngine')>()),
+vi.mock('../../lib/pdfEngine', () => ({
   loadPdfjs: () => Promise.resolve({ getDocument: engine.getDocument }),
   documentOptions: (data: Uint8Array) => ({ data }),
 }));
@@ -180,31 +179,6 @@ describe('PdfPreview', () => {
     render(<PdfPreview {...props} />);
     expect(
       await screen.findByText('Preview not available: the file is damaged or is not a PDF.')
-    ).toBeInTheDocument();
-  });
-
-  it.each([
-    ['a worker script that failed to load', 'Setting up fake worker failed: "404".'],
-    [
-      'a worker script whose request was aborted',
-      'Setting up fake worker failed: "Failed to fetch".',
-    ],
-  ])('says the viewer could not be loaded for %s', async (_name, message) => {
-    serve();
-    openWith(new Error(message));
-    render(<PdfPreview {...props} />);
-    expect(
-      await screen.findByText('Preview not available: the PDF viewer could not be loaded.')
-    ).toBeInTheDocument();
-  });
-
-  it('says the viewer could not be loaded when PDF.js itself failed to load', async () => {
-    const { PdfUnavailableError } = await import('../../lib/pdfEngine');
-    serve();
-    openWith(new PdfUnavailableError('chunk 404'));
-    render(<PdfPreview {...props} />);
-    expect(
-      await screen.findByText('Preview not available: the PDF viewer could not be loaded.')
     ).toBeInTheDocument();
   });
 

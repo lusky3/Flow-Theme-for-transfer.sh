@@ -114,15 +114,17 @@ function readWorkbookXml(xml: string): { refs: SheetRef[]; is1904: boolean } {
     if (token.type !== 'open') continue;
     if (token.name === 'workbookPr')
       is1904 = ['1', 'true'].includes(token.attrs.get('date1904') ?? '');
-    if (token.name === 'sheet') {
-      refs.push({
-        name: token.attrs.get('name') ?? '',
-        relationship: token.attrs.get('id') ?? '',
-        hidden: ['hidden', 'veryHidden'].includes(token.attrs.get('state') ?? ''),
-      });
-    }
+    if (token.name === 'sheet') refs.push(sheetRef(token.attrs));
   }
   return { refs, is1904 };
+}
+
+function sheetRef(attrs: ReadonlyMap<string, string>): SheetRef {
+  return {
+    name: attrs.get('name') ?? '',
+    relationship: attrs.get('id') ?? '',
+    hidden: ['hidden', 'veryHidden'].includes(attrs.get('state') ?? ''),
+  };
 }
 
 /** The path of a part inside the package, from the `Target` of a relationship in `xl/`. */
@@ -234,9 +236,14 @@ class SheetReader {
   feed(token: XmlToken): void {
     if (token.type === 'open') this.open(token);
     else if (token.type === 'close') this.close(token.name);
-    else if (this.cell && this.field === 'v') this.cell.value += token.text;
-    else if (this.cell && this.field === 't') this.cell.inline += token.text;
-    else if (this.cell && this.field === 'f') this.cell.formula += token.text;
+    else this.text(token.text);
+  }
+
+  private text(text: string): void {
+    if (!this.cell) return;
+    if (this.field === 'v') this.cell.value += text;
+    else if (this.field === 't') this.cell.inline += text;
+    else if (this.field === 'f') this.cell.formula += text;
   }
 
   private open(token: Extract<XmlToken, { type: 'open' }>): void {
