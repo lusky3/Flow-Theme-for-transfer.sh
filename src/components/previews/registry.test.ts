@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { MAX_PDF_PREVIEW_BYTES, MAX_TEXT_PREVIEW_BYTES } from '../../lib/preview';
-import { VIEWERS, isMultiRequest, overCap, previewCap, viewerFor } from './registry';
+import {
+  VIEWERS,
+  isMultiRequest,
+  overCap,
+  overLimitedCap,
+  previewCap,
+  viewerFor,
+} from './registry';
 
 describe('viewer registry', () => {
   it('has a viewer that loads for every kind but generic', async () => {
@@ -25,6 +32,16 @@ describe('viewer registry', () => {
     expect(overCap('pdf', MAX_PDF_PREVIEW_BYTES)).toBe(false);
     expect(overCap('pdf', MAX_PDF_PREVIEW_BYTES + 1)).toBe(true);
     expect(previewCap('video')).toBeNull();
+  });
+
+  it('lists a large archive when it has no download limit, and a small one when it has', () => {
+    expect(previewCap('archive')).toBeNull();
+    expect(overCap('archive', 10 ** 12)).toBe(false);
+    expect(overLimitedCap('archive', 25 * 1024 * 1024)).toBe(false);
+    expect(overLimitedCap('archive', 25 * 1024 * 1024 + 1)).toBe(true);
+    expect(overLimitedCap('archive', Number.NaN)).toBe(true);
+    expect(overLimitedCap('pdf', 10 ** 12)).toBe(false);
+    expect(isMultiRequest('archive')).toBe(false);
   });
 
   it('marks the players as needing more than one request', () => {

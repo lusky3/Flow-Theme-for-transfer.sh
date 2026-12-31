@@ -4,13 +4,20 @@ import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { SniffedPreview } from '../components/previews/SniffedPreview';
 import { PreviewViewer } from '../components/previews/PreviewViewer';
-import { isMultiRequest, overCap, previewCap } from '../components/previews/registry';
+import {
+  isMultiRequest,
+  overCap,
+  overLimitedCap,
+  previewCap,
+} from '../components/previews/registry';
+import { GenericPreview } from '../components/previews/GenericPreview';
 import { getConfig, type DownloadConfig } from '../types/config';
 import { useTheme } from '../hooks/useTheme';
 import { useDownloadLimits } from '../hooks/useDownloadLimits';
 import { PreviewLoading } from '../components/previews/PreviewContainer';
 import { copyText } from '../lib/clipboard';
 import { DecryptPanel, type Decrypted } from '../components/DecryptPanel';
+import { formatBytes } from '../lib/format';
 import { hasEncryptedHint } from '../lib/password';
 import {
   resolvePreviewKind,
@@ -21,14 +28,6 @@ import {
   MAX_TEXT_PREVIEW_BYTES,
   toDirectDownloadUrl,
 } from '../lib/preview';
-
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 Bytes';
-  const k = 1024;
-  const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return Number.parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-}
 
 /** Time for the server to count a download before the limits are read again. */
 const REFRESH_DELAY_MS = 1500;
@@ -98,7 +97,15 @@ function DecryptedView({ decrypted, filename }: DecryptedViewProps) {
     [url]
   );
 
-  return <PreviewViewer kind={shown} url={url} filename={filename} contentType={type} />;
+  return (
+    <PreviewViewer
+      kind={shown}
+      url={url}
+      filename={filename}
+      contentType={type}
+      size={decrypted.blob.size}
+    />
+  );
 }
 
 interface PreviewPlan {
@@ -317,6 +324,15 @@ export function DownloadPage() {
     // Every preview below makes at least one GET, which counts as a download.
     if (!gone) {
       if (fetchesFile && limits.status === 'checking') return <PreviewLoading />;
+      if (fetchesFile && limits.status !== 'unlimited' && overLimitedCap(kind, size)) {
+        return (
+          <GenericPreview
+            filename={config.filename}
+            contentType={config.contentType}
+            reason="this file has a download limit and is too large to preview (over 25 MB)."
+          />
+        );
+      }
       if (fetchesFile && limits.status !== 'unlimited' && !previewApproved) {
         return renderLimitedNotice(kind);
       }
@@ -339,6 +355,8 @@ export function DownloadPage() {
         url={downloadUrl}
         filename={config.filename}
         contentType={config.contentType}
+        size={size}
+        limited={limits.status !== 'unlimited'}
         onPgp={markEncrypted}
         onGone={refresh}
       />

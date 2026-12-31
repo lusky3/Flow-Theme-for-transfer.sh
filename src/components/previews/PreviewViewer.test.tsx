@@ -17,6 +17,7 @@ vi.mock('./registry', () => {
     video: { ...never, load: () => Promise.resolve({ default: () => <p>video viewer</p> }) },
     code: never,
     markdown: never,
+    archive: { ...never, load: () => Promise.resolve({ default: () => <p>archive viewer</p> }) },
     pdf: { ...never, load: () => Promise.resolve({ default: () => <p>pdf viewer</p> }) },
   };
   return {
@@ -46,6 +47,11 @@ describe('PreviewViewer', () => {
   it('shows the PDF viewer for a pdf', async () => {
     render(<PreviewViewer kind="pdf" {...props} />);
     expect(await screen.findByText('pdf viewer')).toBeInTheDocument();
+  });
+
+  it('shows the archive viewer for an archive', async () => {
+    render(<PreviewViewer kind="archive" {...props} />);
+    expect(await screen.findByText('archive viewer')).toBeInTheDocument();
   });
 
   it('shows the card when the viewer chunk fails to load', async () => {

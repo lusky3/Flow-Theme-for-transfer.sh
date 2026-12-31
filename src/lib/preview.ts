@@ -1,12 +1,19 @@
 import type { DownloadConfig } from '../types/config';
 
-export type PreviewKind = 'image' | 'video' | 'audio' | 'markdown' | 'code' | 'pdf' | 'generic';
+export type PreviewKind =
+  'image' | 'video' | 'audio' | 'markdown' | 'code' | 'pdf' | 'archive' | 'generic';
 
 /** Text previews are fetched into the page, so cap the size. */
 export const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
 
 /** A PDF is loaded into the page and drawn by a script, so cap the size. */
 export const MAX_PDF_PREVIEW_BYTES = 25 * 1024 * 1024;
+
+/**
+ * A file with a download limit is listed from one whole GET, so only a small archive is offered.
+ * An unlimited one is read in parts and has no cap.
+ */
+export const MAX_LIMITED_ARCHIVE_BYTES = 25 * 1024 * 1024;
 
 const words = (list: string) => new Set(list.split(/\s+/).filter(Boolean));
 
@@ -35,6 +42,11 @@ const BINARY_EXTENSIONS = words(`
   pages numbers key epub mobi woff woff2 ttf otf eot sqlite sqlite3 db mdb accdb psd ai sketch blend
   fbx stl glb torrent pak vmdk vdi qcow2 pcap
 `);
+
+/** ZIP files under other names: the listing reads the central directory. */
+const ZIP_EXTENSIONS = words('zip jar apk war xpi whl cbz');
+/** TAR, gzipped TAR and plain gzip files. */
+const TAR_EXTENSIONS = words('tar tgz gz');
 
 const IMAGE_EXTENSIONS = words(
   'png jpg jpeg jpe jfif gif webp avif bmp ico cur svg tif tiff heic heif jxl psd'
@@ -122,6 +134,13 @@ function isPdf(type: string, ext: string): boolean {
   return type === 'application/pdf' || type === 'application/x-pdf';
 }
 
+/** How an archive is read: a ZIP from its end, a TAR or gzip file from its start. Null for any other name. */
+export function archiveFamily(filename: string): 'zip' | 'tar' | null {
+  const ext = getExtension(filename);
+  if (ZIP_EXTENSIONS.has(ext)) return 'zip';
+  return TAR_EXTENSIONS.has(ext) ? 'tar' : null;
+}
+
 function isMarkdown(type: string, ext: string): boolean {
   return type === 'text/markdown' || type === 'text/x-markdown' || ['md', 'markdown'].includes(ext);
 }
@@ -167,7 +186,8 @@ export function resolvePreviewKind(config: PreviewInput): PreviewKind {
   }
   const media = mediaKind(type, ext);
   if (media) return media;
-  return isPdf(type, ext) ? 'pdf' : textKind(type, ext);
+  if (isPdf(type, ext)) return 'pdf';
+  return archiveFamily(config.filename || '') ? 'archive' : textKind(type, ext);
 }
 
 /**

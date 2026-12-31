@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_TEXT_PREVIEW_BYTES, resolvePreviewKind, shouldSniffText } from './preview';
+import {
+  MAX_TEXT_PREVIEW_BYTES,
+  archiveFamily,
+  resolvePreviewKind,
+  shouldSniffText,
+} from './preview';
 import type { PreviewKind } from './preview';
 
 type Row = [filename: string, contentType: string, kind: PreviewKind];
@@ -12,6 +17,30 @@ function check(rows: Row[]) {
     expect(kindOf(filename, contentType)).toBe(kind);
   });
 }
+
+describe('archives', () => {
+  check([
+    ['a.zip', 'application/zip', 'archive'],
+    ['a.jar', 'application/java-archive', 'archive'],
+    ['a.apk', 'application/vnd.android.package-archive', 'archive'],
+    ['a.war', '', 'archive'],
+    ['a.xpi', 'application/octet-stream', 'archive'],
+    ['a.whl', 'application/octet-stream', 'archive'],
+    ['a.cbz', 'application/vnd.comicbook+zip', 'archive'],
+    ['a.tar', 'application/x-tar', 'archive'],
+    ['a.tar.gz', 'application/gzip', 'archive'],
+    ['a.TGZ', '', 'archive'],
+    ['a.gz', 'application/x-gzip', 'archive'],
+    ['a.7z', 'application/x-7z-compressed', 'generic'],
+    ['a.tar.xz', '', 'generic'],
+  ]);
+
+  it('says how each name is read', () => {
+    expect(archiveFamily('a.JAR')).toBe('zip');
+    expect(archiveFamily('a.tar.gz')).toBe('tar');
+    expect(archiveFamily('a.txt')).toBeNull();
+  });
+});
 
 describe('kind from file name when the server sends no type', () => {
   // A server with no type list: these arrive with an empty type.
@@ -71,7 +100,7 @@ describe('a specific type wins over the name', () => {
     ['song.mp3', 'audio/mpeg', 'audio'],
     ['readme.txt', 'text/plain', 'code'],
     ['doc.pdf', 'application/pdf', 'pdf'],
-    ['archive.zip', 'application/zip', 'generic'],
+    ['archive.zip', 'application/zip', 'archive'],
     ['notes.mov', 'text/plain', 'code'],
     ['clip.mp4', 'application/pdf', 'pdf'],
     ['photo.png', 'application/zip', 'generic'],

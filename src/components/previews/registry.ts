@@ -1,5 +1,10 @@
 import type { ComponentType } from 'react';
-import { MAX_PDF_PREVIEW_BYTES, MAX_TEXT_PREVIEW_BYTES, type PreviewKind } from '../../lib/preview';
+import {
+  MAX_LIMITED_ARCHIVE_BYTES,
+  MAX_PDF_PREVIEW_BYTES,
+  MAX_TEXT_PREVIEW_BYTES,
+  type PreviewKind,
+} from '../../lib/preview';
 
 /** What every viewer is given. A viewer reads only the props it needs. */
 export interface ViewerProps {
@@ -10,6 +15,10 @@ export interface ViewerProps {
   readonly onPgp?: () => void;
   /** Called when a failed request shows the file is gone, so the page can refresh its limits. */
   readonly onGone?: () => void;
+  /** Size of the file in bytes, from the server, when it sent one. */
+  readonly size?: number;
+  /** True when the file has a download limit (or it is not known to have none): read it with one GET. */
+  readonly limited?: boolean;
 }
 
 export interface ViewerSpec {
@@ -17,6 +26,8 @@ export interface ViewerSpec {
   readonly load: () => Promise<{ default: ComponentType<ViewerProps> }>;
   /** Largest file the viewer is offered, or null when it streams the file and needs no cap. */
   readonly maxBytes: number | null;
+  /** Largest file the viewer is offered when the file has a download limit, if that is lower than `maxBytes`. */
+  readonly limitedMaxBytes?: number;
   /** True when the viewer may request the file more than once (a media player seeks with ranges). */
   readonly multiRequest: boolean;
 }
@@ -57,6 +68,13 @@ export const VIEWERS: Record<Exclude<PreviewKind, 'generic'>, ViewerSpec> = {
     maxBytes: MAX_PDF_PREVIEW_BYTES,
     multiRequest: false,
   },
+  // Reads a large unlimited file in a few range requests; a limited one is read with one GET.
+  archive: {
+    load: () => import('./ArchivePreview').then((m) => ({ default: m.ArchivePreview })),
+    maxBytes: null,
+    limitedMaxBytes: MAX_LIMITED_ARCHIVE_BYTES,
+    multiRequest: false,
+  },
 };
 
 const BY_KIND = new Map<string, ViewerSpec>(Object.entries(VIEWERS));
@@ -79,4 +97,10 @@ export function overCap(kind: PreviewKind, size: number): boolean {
 /** True for a viewer that may fetch the file repeatedly. */
 export function isMultiRequest(kind: PreviewKind): boolean {
   return viewerFor(kind)?.multiRequest ?? false;
+}
+
+/** True when a file with a download limit is over what the viewer is offered. */
+export function overLimitedCap(kind: PreviewKind, size: number): boolean {
+  const max = viewerFor(kind)?.limitedMaxBytes;
+  return max != null && !(size <= max);
 }
