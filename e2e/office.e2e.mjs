@@ -15,6 +15,7 @@ import {
   linkedImageDocx,
   sampleDocx,
   sampleXlsx,
+  xlsx,
   zipOf,
 } from './office-fixtures.mjs';
 
@@ -242,6 +243,23 @@ describe('Word viewer on the real server', () => {
 });
 
 describe('Excel viewer on the real server', () => {
+  test('a cell that shares a formula shows the formula moved to it, or (formula) when it cannot be', async () => {
+    const sheet = `<sheetData>
+<row r="1"><c r="A1"><v>1</v></c><c r="B1"><f t="shared" ref="B1:B3" si="0">A1*$A$1</f></c></row>
+<row r="2"><c r="A2"><v>2</v></c><c r="B2"><f t="shared" si="0"/></c></row>
+<row r="3"><c r="A3"><v>3</v></c><c r="B3"><f t="shared" si="0"/></c><c r="C3"><f t="shared" si="9"/></c></row>
+</sheetData>`;
+    const { url } = await upload('shared.xlsx', xlsx([{ name: 'S', xml: sheet }]), XLSX_TYPE);
+    const page = await newPage();
+    await page.goto(url, { waitUntil: 'load' });
+    await page.getByRole('cell', { name: '=A3*$A$1' }).waitFor({ timeout: 30000 });
+    // the first row of a sheet is its header row
+    assert.equal(await page.getByRole('columnheader', { name: '=A1*$A$1' }).count(), 1);
+    assert.equal(await page.getByRole('cell', { name: '=A2*$A$1' }).count(), 1);
+    assert.equal(await page.getByRole('cell', { name: '(formula)' }).count(), 1);
+    assert.deepEqual(page.errors, []);
+  });
+
   test('an Excel file shows one tab per sheet, with only the open one on the page', async () => {
     const { url } = await upload('sales.xlsx', sampleXlsx(), XLSX_TYPE);
     const page = await newPage();

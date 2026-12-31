@@ -238,6 +238,33 @@ describe('limits', () => {
     expect(sheets[0].rows[0]).toEqual(['1', '2', '=A1+B1', '=SUM(A1:B1)', '', '2']);
   });
 
+  it('shows the formula of a cell that shares one, moved to that cell', async () => {
+    const { sheets } = await read([
+      {
+        name: 'S',
+        xml: `<sheetData>
+<row r="1"><c r="A1"><v>1</v></c><c r="B1"><f t="shared" ref="B1:B3" si="0">A1*$A$1</f></c><c r="C1"><f t="shared" ref="C1:D1" si="1">SUM(A1:B1)</f></c><c r="D1"><f t="shared" si="1"/></c></row>
+<row r="2"><c r="A2"><v>2</v></c><c r="B2"><f t="shared" si="0"/></c></row>
+<row r="3"><c r="A3"><v>3</v></c><c r="B3"><f t="shared" si="0"/><v>9</v></c><c r="C3"><f t="shared" si="7"/></c></row>
+</sheetData>`,
+      },
+    ]);
+    expect(sheets[0].rows[0]).toEqual(['1', '=A1*$A$1', '=SUM(A1:B1)', '=SUM(B1:C1)']);
+    expect(sheets[0].rows[1]).toEqual(['2', '=A2*$A$1']);
+    // a stored result is shown as it is; a shared formula whose first cell is unknown is not guessed
+    expect(sheets[0].rows[2]).toEqual(['3', '9', '(formula)']);
+  });
+
+  it('shows (formula) for a shared formula that would move out of the sheet', async () => {
+    const { sheets } = await read([
+      {
+        name: 'S',
+        xml: `<sheetData><row r="1"><c r="A1"><f t="shared" ref="A1:A2" si="0">A1048576+1</f></c></row><row r="2"><c r="A2"><f t="shared" si="0"/></c></row></sheetData>`,
+      },
+    ]);
+    expect(sheets[0].rows).toEqual([['=A1048576+1'], ['(formula)']]);
+  });
+
   it('shows an empty sheet as no rows', async () => {
     const { sheets } = await read([{ name: 'Empty', xml: '<sheetData/>' }]);
     expect(sheets[0].rows).toEqual([]);

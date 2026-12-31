@@ -1,5 +1,6 @@
 import { builtinFormat, formatNumber, formatOfCode, type CellFormat } from './numberFormat';
 import { MAX_SHEETS, MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from './office';
+import { moveFormula } from './sharedFormula';
 import { decodeEntities, decodeEscapes, tokens, xmlText, type XmlToken } from './xml';
 
 export interface SheetData {
@@ -182,6 +183,8 @@ function plainNumber(text: string): string {
 interface Cell {
   /** The text of a formula, which is shown when the file stores no result for it. */
   formula: string;
+  /** The `si` of a shared formula (`<f t="shared" si="0">`), which the cells that share it name. */
+  shared: string | null;
   type: string;
   style: number;
   value: string;
@@ -201,11 +204,11 @@ function numberText(cell: Cell, context: Context): string {
 }
 
 /** The text a finished cell shows. A formula with no stored result shows the formula. */
-function cellText(cell: Cell, context: Context): string {
+function cellText(cell: Cell, context: Context, formula: string): string {
   const shown = storedText(cell, context);
   // a formula that Excel saved with the text "" has the type `str`: that empty result is a real one
-  const noResult = shown === '' && cell.type !== 'str' && cell.formula.trim() !== '';
-  return noResult ? `=${decodeEscapes(cell.formula.trim())}` : shown;
+  const noResult = shown === '' && cell.type !== 'str' && formula.trim() !== '';
+  return noResult ? formula : shown;
 }
 
 function storedText(cell: Cell, context: Context): string {
@@ -228,6 +231,8 @@ class SheetReader {
   private column = -1;
   private cell: Cell | null = null;
   private field: 'v' | 't' | 'f' | null = null;
+  /** The text and place of the cell that wrote each shared formula, by `si`. */
+  private readonly masters = new Map<string, { text: string; row: number; column: number }>();
   private inInline = false;
   full = false;
 
@@ -259,15 +264,17 @@ class SheetReader {
         this.inInline = true;
         return;
       default:
-        this.startField(name);
+        this.startField(name, attrs);
     }
   }
 
   /** `v` holds the value of a cell, `f` its formula, and `t` inside `is` the text of an inline string. */
-  private startField(name: string): void {
+  private startField(name: string, attrs: ReadonlyMap<string, string>): void {
     if (name === 'v' && this.cell) this.field = 'v';
-    else if (name === 'f' && this.cell) this.field = 'f';
-    else if (name === 't' && this.inInline) this.field = 't';
+    else if (name === 'f' && this.cell) {
+      this.field = 'f';
+      if (attrs.get('t') === 'shared') this.cell.shared = attrs.get('si') ?? null;
+    } else if (name === 't' && this.inInline) this.field = 't';
   }
 
   private dimension(ref: string): void {
@@ -294,6 +301,7 @@ class SheetReader {
       value: '',
       inline: '',
       formula: '',
+      shared: null,
     };
   }
 
@@ -310,10 +318,28 @@ class SheetReader {
     if (!cell || this.column < 0) return;
     this.totalColumns = Math.max(this.totalColumns, this.column + 1);
     if (this.column >= MAX_SHEET_COLUMNS) return;
-    const text = cellText(cell, this.context);
+    const text = cellText(cell, this.context, this.formulaOf(cell));
     if (text === '') return;
     while (this.row.length <= this.column) this.row.push('');
     this.row.splice(this.column, 1, text);
+  }
+
+  /**
+   * The formula to show for a cell: its own, or for a cell that shares a formula the one of the cell
+   * that wrote it, moved to this cell. A formula that cannot be moved correctly shows as `(formula)`.
+   */
+  private formulaOf(cell: Cell): string {
+    const own = decodeEscapes(cell.formula.trim());
+    if (cell.shared === null) return own === '' ? '' : `=${own}`;
+    const here = { row: this.lastRow, column: this.column };
+    if (own !== '') {
+      this.masters.set(cell.shared, { text: own, ...here });
+      return `=${own}`;
+    }
+    const master = this.masters.get(cell.shared);
+    const moved =
+      master && moveFormula(master.text, here.row - master.row, here.column - master.column);
+    return moved ? `=${moved}` : '(formula)';
   }
 
   private endRow(): void {
