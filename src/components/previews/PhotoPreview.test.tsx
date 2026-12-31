@@ -124,26 +124,31 @@ describe('PhotoPreview: the order of the attempts', () => {
     });
     view.unmount();
     held[0]();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // the first revoke is the cleanup of the viewer; the second is the attempt ending
+    await waitFor(() => {
+      expect(revoked).toHaveLength(2);
+    });
     expect(run.decodeInWorker).not.toHaveBeenCalled();
     expect(new Set(revoked)).toEqual(new Set(['blob:test/1']));
   });
 
   it('makes no address for a picture that finished after the viewer closed', async () => {
-    run.decodeInWorker.mockReturnValue(
-      new Promise((resolve) => {
-        setTimeout(() => {
-          resolve({ blob: new Blob(['x']), width: 1, height: 1 });
-        }, 300);
-      })
-    );
+    let finish: () => void = () => {};
+    const decoding = new Promise((resolve) => {
+      finish = () => {
+        resolve({ blob: new Blob(['x']), width: 1, height: 1 });
+      };
+    });
+    run.decodeInWorker.mockReturnValue(decoding);
     serve(fixture('plain.heic'));
     const view = render(<PhotoPreview {...props} />);
     await waitFor(() => {
       expect(run.decodeInWorker).toHaveBeenCalled();
     });
     view.unmount();
-    await new Promise((resolve) => setTimeout(resolve, 450));
+    finish();
+    // the viewer's own continuation was attached to this promise first, so it has run by now
+    await decoding;
     expect(created).toHaveLength(1);
   });
 
