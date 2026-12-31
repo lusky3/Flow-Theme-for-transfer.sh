@@ -144,6 +144,54 @@ async function press(page, key) {
   await page.keyboard.press(key);
 }
 
+/**
+ * The share of pixels that differ clearly between two pictures (PNG), decoded in the page. Two
+ * drawings of the same view can differ by a few edge pixels, so "the same" means almost none.
+ */
+async function difference(page, a, b) {
+  return page.evaluate(
+    async ([first, second]) => {
+      const load = (data) =>
+        new Promise((resolve) => {
+          const image = new Image();
+          image.onload = () => resolve(image);
+          image.src = `data:image/png;base64,${data}`;
+        });
+      const pixels = async (data) => {
+        const image = await load(data);
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, image.width, image.height).data;
+      };
+      const [p, q] = await Promise.all([pixels(first), pixels(second)]);
+      let different = 0;
+      for (let i = 0; i < p.length; i += 4) {
+        const d =
+          Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]);
+        if (d > 30) different++;
+      }
+      return different / (p.length / 4);
+    },
+    [a.toString('base64'), b.toString('base64')]
+  );
+}
+
+const SAME_BELOW = 0.002;
+const DIFFERENT_ABOVE = 0.005;
+
+async function assertSame(page, a, b, message) {
+  const share = await difference(page, a, b);
+  assert.ok(share < SAME_BELOW, `${message} (${share} of the pixels differ)`);
+}
+
+async function assertChanged(page, a, b, message) {
+  const share = await difference(page, a, b);
+  assert.ok(share > DIFFERENT_ABOVE, `${message} (${share} of the pixels differ)`);
+}
+
 async function stableShot(page) {
   // the canvas alone, so that the ring around the focused picture is not compared
   const picture = page.locator('canvas');
@@ -323,23 +371,28 @@ describe('3D model viewer on the real server', () => {
       const first = await stableShot(page);
       await press(page, 'ArrowRight');
       const turned = await stableShot(page);
-      assert.ok(!turned.equals(first), `${name}: the picture changes when it is turned`);
+      await assertChanged(page, turned, first, `${name}: the picture changes when it is turned`);
       await press(page, '+');
       const closer = await stableShot(page);
-      assert.ok(!closer.equals(turned), `${name}: and when it is zoomed`);
+      await assertChanged(page, closer, turned, `${name}: and when it is zoomed`);
       await press(page, '0');
-      assert.ok((await stableShot(page)).equals(first), `${name}: Reset returns to the first view`);
+      await assertSame(
+        page,
+        await stableShot(page),
+        first,
+        `${name}: Reset returns to the first view`
+      );
       await page.getByRole('button', { name: 'Rotate down' }).click();
-      assert.ok(!(await stableShot(page)).equals(first), `${name}: the buttons turn it`);
+      await assertChanged(page, await stableShot(page), first, `${name}: the buttons turn it`);
       await page.getByRole('button', { name: 'Reset view' }).click();
-      assert.ok((await stableShot(page)).equals(first), `${name}: the button resets`);
+      await assertSame(page, await stableShot(page), first, `${name}: the button resets`);
       // a drag turns it, and the wheel zooms
       const box = await viewer(page).boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
       await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2, { steps: 5 });
       await page.mouse.up();
-      assert.ok(!(await stableShot(page)).equals(first), `${name}: a drag turns it`);
+      await assertChanged(page, await stableShot(page), first, `${name}: a drag turns it`);
       assert.equal(fileGets(page, name).length, 1, `${name}: one GET`);
       assert.equal(page.requests.filter((r) => /\.mtl/.test(r.url)).length, 0, 'no material file');
       assertNoOutsideRequests(page, BASE);
@@ -414,7 +467,7 @@ describe('3D model viewer on the real server', () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     const still = await stableShot(page);
     await swipe(-120, 0);
-    assert.ok(!(await stableShot(page)).equals(still), 'a sideways swipe turns the model');
+    await assertChanged(page, await stableShot(page), still, 'a sideways swipe turns the model');
     await viewer(page).focus();
     assert.equal(
       await page.evaluate(() => document.activeElement?.getAttribute('role')),
