@@ -341,7 +341,7 @@ describe('ZIP edge cases', () => {
     new DataView(locator.buffer).setUint32(0, 0x07064b50, true);
     new DataView(locator.buffer).setUint32(8, 99_999, true);
     await expect(list(concat(locator, endRecord({ offset: 0xffffffff })))).rejects.toThrow(
-      /outside the file/
+      /ZIP64 end record is damaged/
     );
     new DataView(locator.buffer).setUint32(8, 0, true);
     await expect(

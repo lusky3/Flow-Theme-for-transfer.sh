@@ -37,6 +37,8 @@ function u64(data: DataView, at: number): number | null {
 interface Directory {
   readonly offset: number;
   readonly size: number;
+  /** Where the record after the directory starts in the file: the ZIP64 end record, or the end record. */
+  readonly end: number;
 }
 
 /** The last place an end-of-directory record can start: scanning back, skipping text that only looks like one. */
@@ -57,21 +59,43 @@ interface Tail {
   readonly start: number;
 }
 
-/** The ZIP64 end record, from the tail when it is there, or with one more small request. */
-async function readZip64(source: ByteSource, tail: Tail, locatorAt: number): Promise<DataView> {
-  const locator = view(tail.bytes);
-  const offset = u64(locator, locatorAt + 8);
-  if (offset === null || offset + EOCD64_SIZE > source.size) {
-    throw new ArchiveFormatError('the ZIP64 end record is outside the file.');
-  }
-  const inTail = offset >= tail.start;
-  const bytes = inTail
-    ? tail.bytes.subarray(offset - tail.start, offset - tail.start + EOCD64_SIZE)
-    : await source.read(offset, offset + EOCD64_SIZE);
-  if (bytes.length < EOCD64_SIZE || view(bytes).getUint32(0, true) !== EOCD64_SIG) {
-    throw new ArchiveFormatError('the ZIP64 end record is damaged.');
-  }
-  return view(bytes);
+interface Zip64Record {
+  readonly data: DataView;
+  /** Where the record is in the file. */
+  readonly at: number;
+}
+
+/** `size` bytes of the file at `offset`, from the tail when they are in it, or with one more small request. */
+async function readAt(
+  source: ByteSource,
+  tail: Tail,
+  offset: number,
+  size: number
+): Promise<Uint8Array> {
+  if (offset < 0 || offset + size > source.size) return new Uint8Array(0);
+  return offset >= tail.start
+    ? tail.bytes.subarray(offset - tail.start, offset - tail.start + size)
+    : source.read(offset, offset + size);
+}
+
+/** True when `bytes` start with the ZIP64 end record. */
+function isZip64Record(bytes: Uint8Array): boolean {
+  return bytes.length >= EOCD64_SIZE && view(bytes).getUint32(0, true) === EOCD64_SIG;
+}
+
+/**
+ * The ZIP64 end record: where the locator says, or, for a file with data in front of the archive
+ * (which moves every stated offset), where it must be to end right before the locator.
+ */
+async function readZip64(source: ByteSource, tail: Tail, locatorAt: number): Promise<Zip64Record> {
+  const offset = u64(view(tail.bytes), locatorAt + 8);
+  const stated =
+    offset === null ? new Uint8Array(0) : await readAt(source, tail, offset, EOCD64_SIZE);
+  if (offset !== null && isZip64Record(stated)) return { data: view(stated), at: offset };
+  const before = tail.start + locatorAt - EOCD64_SIZE;
+  const found = await readAt(source, tail, before, EOCD64_SIZE);
+  if (!isZip64Record(found)) throw new ArchiveFormatError('the ZIP64 end record is damaged.');
+  return { data: view(found), at: before };
 }
 
 /** True when a field of the end record holds the marker that says its real value is in the ZIP64 record. */
@@ -92,15 +116,15 @@ async function locateDirectory(source: ByteSource, tail: Tail): Promise<Director
   const hasLocator = at >= LOCATOR_SIZE && data.getUint32(at - LOCATOR_SIZE, true) === LOCATOR_SIG;
   if (!hasLocator) {
     if (usesZip64(data, at)) throw new ArchiveFormatError('the ZIP64 locator is missing.');
-    return { offset: offset32, size: size32 };
+    return { offset: offset32, size: size32, end: tail.start + at };
   }
   const record = await readZip64(source, tail, at - LOCATOR_SIZE);
-  const size = u64(record, 40);
-  const offset = u64(record, 48);
+  const size = u64(record.data, 40);
+  const offset = u64(record.data, 48);
   if (size === null || offset === null) {
     throw new ArchiveFormatError('the central directory is outside the file.');
   }
-  return { offset, size };
+  return { offset, size, end: record.at };
 }
 
 /** The first value of the ZIP64 extra field (id 1): the uncompressed size, when its 32 bit field was the marker. */
@@ -185,7 +209,12 @@ function parseDirectory(directory: Uint8Array, maxEntries: number): ArchiveListi
   return { format: 'zip', entries, count, totalSize, incomplete: false };
 }
 
-/** The central directory, from the tail when it is inside it, or with one more request. */
+/** True when the bytes start with the signature of a central directory entry. */
+function startsDirectory(bytes: Uint8Array): boolean {
+  return bytes.length >= 4 && view(bytes).getUint32(0, true) === ENTRY_SIG;
+}
+
+/** The central directory, from where it is stated, or, with data in front of the archive, right before the end record. */
 async function readDirectory(
   source: ByteSource,
   tail: Tail,
@@ -195,17 +224,20 @@ async function readDirectory(
   if (where.size > limits.maxDirectoryBytes) {
     throw new ArchiveLimitError('the list of files in this ZIP is too large to read here.');
   }
+  if (where.size === 0) {
+    if (where.offset > source.size) {
+      throw new ArchiveFormatError('the central directory is outside the file.');
+    }
+    return new Uint8Array(0);
+  }
+  const stated = await readAt(source, tail, where.offset, where.size);
+  if (startsDirectory(stated) && stated.length === where.size) return stated;
+  const found = await readAt(source, tail, where.end - where.size, where.size);
+  if (startsDirectory(found) && found.length === where.size) return found;
   if (where.offset + where.size > source.size) {
     throw new ArchiveFormatError('the central directory is outside the file.');
   }
-  if (where.size === 0) return new Uint8Array(0);
-  if (where.offset >= tail.start) {
-    return tail.bytes.subarray(where.offset - tail.start, where.offset - tail.start + where.size);
-  }
-  const bytes = await source.read(where.offset, where.offset + where.size);
-  if (bytes.length < where.size)
-    throw new ArchiveFormatError('the central directory is cut short.');
-  return bytes;
+  throw new ArchiveFormatError('the central directory is damaged.');
 }
 
 /**

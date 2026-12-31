@@ -71,6 +71,35 @@ describe('ZIP listing', () => {
     expect(names(await zipOf(bytes)).some((n) => n.endsWith('.txt'))).toBe(true);
   });
 
+  it('lists a ZIP with data in front of it, such as an executable JAR or a self-extracting file', async () => {
+    const plain = zip({ 'a.txt': 'hello', 'b.txt': 'world!' }, ['a.txt', 'b.txt']);
+    const prefix = new TextEncoder().encode('#!/bin/sh\nexec java -jar "$0"\n'.repeat(40));
+    const joined = new Uint8Array(prefix.length + plain.length);
+    joined.set(prefix);
+    joined.set(plain, prefix.length);
+    const listing = await zipOf(joined);
+    expect(names(listing)).toEqual(['a.txt', 'b.txt']);
+    expect(listing.totalSize).toBe(11);
+  });
+
+  it('lists a ZIP64 file with data in front of it', async () => {
+    const plain = zip({ 'a.txt': 'hello', 'b.txt': 'world!' }, ['a.txt', 'b.txt'], ['-fz']);
+    const prefix = new Uint8Array(70_000).fill(0x41);
+    const joined = new Uint8Array(prefix.length + plain.length);
+    joined.set(prefix);
+    joined.set(plain, prefix.length);
+    expect(names(await zipOf(joined))).toEqual(['a.txt', 'b.txt']);
+  });
+
+  it('still says the directory is damaged when it is nowhere to be found', async () => {
+    const plain = zip({ 'a.txt': 'hello' }, ['a.txt']);
+    const broken = plain.slice();
+    const at = broken.length - 22;
+    const directory = new DataView(broken.buffer).getUint32(at + 16, true);
+    broken[directory] = 0;
+    await expect(zipOf(broken)).rejects.toThrow(/damaged/);
+  });
+
   it('reads ZIP64', async () => {
     const bytes = zip({ 'a.txt': 'hello', 'b.txt': 'world!' }, ['a.txt', 'b.txt'], ['-fz']);
     const listing = await zipOf(bytes);
