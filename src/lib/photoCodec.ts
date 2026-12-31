@@ -1,4 +1,3 @@
-import * as UTIF from 'utif2';
 import {
   HeifLoadError,
   PhotoError,
@@ -103,14 +102,10 @@ function decodeTiff(job: PhotoJob): Raster {
   const unsupported = unsupportedError(info);
   if (unsupported) throw unsupported;
   checkComplete(info, job.bytes.length);
-  const buffer = job.bytes.slice().buffer;
-  const ifd = UTIF.decode(buffer)[0];
-  if (!ifd) throw new PhotoError('damaged', 'no image');
-  (ifd as Record<string, unknown>).isLE = job.bytes[0] === 0x49;
-  const rows = readRows(info, ifd, new Uint8Array(buffer));
-  // UTIF.js does not turn the picture, so the stored orientation is applied once, when it is drawn
+  const rows = readRows(info, job.bytes.slice());
+  // the pixels are as stored, so the stored orientation is applied once, when it is drawn
   return {
-    data: toRgba(info, ifd, rows),
+    data: toRgba(info, rows),
     width: info.width,
     height: info.height,
     orient: header.orientation,

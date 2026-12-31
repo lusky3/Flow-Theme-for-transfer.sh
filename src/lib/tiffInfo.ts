@@ -18,6 +18,10 @@ export interface TiffInfo {
   readonly tileHeight: number;
   readonly offsets: readonly number[];
   readonly counts: readonly number[];
+  /** The colours of a palette picture, and the tables its JPEG strips share. */
+  readonly palette: readonly number[];
+  readonly jpegTables: readonly number[];
+  readonly littleEndian: boolean;
 }
 
 const MAX_CHUNKS = 1_000_000;
@@ -27,14 +31,23 @@ const SIZES = new Map([
   [1, 1],
   [3, 2],
   [4, 4],
+  // bytes without a meaning of their own, such as the JPEG tables
+  [7, 1],
+]);
+/** The tags that are used. Only these are read, and each once, so a directory of thousands of large tags costs nothing. */
+const USED_TAGS = new Set([
+  256, 257, 258, 259, 262, 266, 273, 277, 278, 279, 284, 317, 320, 322, 323, 324, 325, 338, 339,
+  347,
 ]);
 
-/** The BYTE, SHORT and LONG values of every tag of a directory. A tag whose values lie outside the file is left out. */
+/** The values of the tags of a directory that are used. A tag whose values lie outside the file is left out. */
 function readTags(reader: Reader, at: number): Map<number, number[]> {
   const tags = new Map<number, number[]>();
   const count = reader.u16(at);
   for (let i = 0; i < count; i++) {
     const entry = at + 2 + i * 12;
+    const tag = reader.u16(entry);
+    if (!USED_TAGS.has(tag) || tags.has(tag)) continue;
     const type = reader.u16(entry + 2);
     const n = reader.u32(entry + 4);
     const size = SIZES.get(type);
@@ -48,12 +61,15 @@ function readTags(reader: Reader, at: number): Map<number, number[]> {
         size === 1 ? reader.u8(place) : size === 2 ? reader.u16(place) : reader.u32(place)
       );
     }
-    tags.set(reader.u16(entry), values);
+    tags.set(tag, values);
   }
   return tags;
 }
 
-/** The storage tags of the first picture of a TIFF, or null when it has no readable directory. */
+/**
+ * The storage tags of the first picture of a TIFF, or null when it has no readable directory. The
+ * directories after it are never followed, so a chain that loops cannot hang the page.
+ */
 export function readTiffInfo(bytes: Uint8Array): TiffInfo | null {
   if (bytes.length < 8) return null;
   const reader = new Reader(bytes, bytes[0] === 0x49);
@@ -84,6 +100,9 @@ export function readTiffInfo(bytes: Uint8Array): TiffInfo | null {
     tileHeight: one(323, 0),
     offsets: tags.get(tiled ? 324 : 273) ?? [],
     counts: tags.get(tiled ? 325 : 279) ?? [],
+    palette: tags.get(320) ?? [],
+    jpegTables: tags.get(347) ?? [],
+    littleEndian: bytes[0] === 0x49,
   };
 }
 

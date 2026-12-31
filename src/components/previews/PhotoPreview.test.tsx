@@ -89,6 +89,13 @@ describe('PhotoPreview: the order of the attempts', () => {
     expect(created[0].type).toBe('image/tiff');
   });
 
+  it('names a BigTIFF, which nothing here reads, instead of calling it damaged', async () => {
+    serve(Uint8Array.from([0x4d, 0x4d, 0, 0x2b, 0, 8, 0, 0]));
+    render(<PhotoPreview {...props} filename="a.tif" />);
+    expect(await screen.findByText(/this kind of TIFF \(BigTIFF\)/)).toBeInTheDocument();
+    expect(run.decodeInWorker).not.toHaveBeenCalled();
+  });
+
   it('decodes the same bytes in the worker when the browser cannot, and drops the first address', async () => {
     const decoded = new Blob(['png']);
     run.decodeInWorker.mockResolvedValue({ blob: decoded, width: 64, height: 48 });

@@ -73,6 +73,11 @@ const TIFF_BIG = [0x4d, 0x4d, 0, 0x2a];
 const startsWith = (bytes: Uint8Array, magic: readonly number[]): boolean =>
   magic.every((byte, i) => bytes[i] === byte);
 
+/** A TIFF with 64-bit offsets. No browser and no code here reads it, but it is not damaged. */
+export function isBigTiff(bytes: Uint8Array): boolean {
+  return startsWith(bytes, [0x49, 0x49, 0x2b, 0]) || startsWith(bytes, [0x4d, 0x4d, 0, 0x2b]);
+}
+
 function isTiff(bytes: Uint8Array): boolean {
   return bytes.length >= 8 && (startsWith(bytes, TIFF_LITTLE) || startsWith(bytes, TIFF_BIG));
 }

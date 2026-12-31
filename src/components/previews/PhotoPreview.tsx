@@ -4,6 +4,7 @@ import { MAX_PHOTO_BYTES } from '../../lib/preview';
 import {
   PhotoError,
   failureReason,
+  isBigTiff,
   pixelLimit,
   readHeicHeader,
   readTiffHeader,
@@ -95,6 +96,9 @@ async function decodeShown(
  * revoked when they are no longer needed, and the worker is stopped on unmount.
  */
 async function show(bytes: Uint8Array, signal: AbortSignal, owned: string[]): Promise<Shown> {
+  if (isBigTiff(bytes)) {
+    return { status: 'failed', reason: failureReason('unsupported-kind', 0, false, 'BigTIFF') };
+  }
   const kind = sniffPhoto(bytes);
   if (!kind) return { status: 'failed', reason: failureReason('damaged') };
   const header = headerOf(kind, bytes);

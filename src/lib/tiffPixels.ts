@@ -30,11 +30,13 @@ interface Internals {
 
 const lib = UTIF as unknown as Internals;
 
-type Tags = Record<string, number[] | undefined>;
-
 const damaged = (why: string) => new PhotoError('damaged', why);
 
 const DEFLATE = new Set([8, 32946]);
+const LZW = 5;
+const LZW_CLEAR = 256;
+const LZW_END = 257;
+const LZW_CODES = 4096;
 /** The marker of the frame header of a JPEG, which holds its size: C0 to CF without C4, C8 and CC. */
 const isFrame = (marker: number) =>
   marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
@@ -76,10 +78,75 @@ export function inflateInto(target: Uint8Array, packed: Uint8Array, needed: numb
   if (filled < needed) throw damaged('deflate data ends early');
 }
 
+/**
+ * Unpacks LZW data into `target` and stops once it is full, for the same reason as `inflateInto`:
+ * utif2 goes on to the end of the data, which can stand for a thousand times as much as the strip
+ * holds. Codes are 9 to 12 bits, the highest bit first, and grow one code early, as TIFF has them.
+ */
+export function lzwInto(target: Uint8Array, packed: Uint8Array, needed: number): void {
+  if (packed[0] === 0 && ((packed[1] ?? 0) & 1) === 1) {
+    throw new PhotoError('unsupported-kind', 'old LZW', 0, 'old-style LZW compression');
+  }
+  // each code is the text of an earlier code and one more byte
+  const before = new Uint16Array(LZW_CODES);
+  const last = new Uint8Array(LZW_CODES);
+  const first = new Uint8Array(LZW_CODES);
+  const lengths = new Uint32Array(LZW_CODES);
+  for (let code = 0; code < 256; code++) {
+    last[code] = code;
+    first[code] = code;
+    lengths[code] = 1;
+  }
+  let next = LZW_END + 1;
+  let width = 9;
+  let previous = -1;
+  let buffer = 0;
+  let bits = 0;
+  let filled = 0;
+  let at = 0;
+  while (filled < target.length) {
+    while (bits < width && at < packed.length) {
+      buffer = ((buffer & 0xffff) << 8) | (packed[at++] ?? 0);
+      bits += 8;
+    }
+    if (bits < width) break;
+    bits -= width;
+    const code = (buffer >> bits) & ((1 << width) - 1);
+    if (code === LZW_END) break;
+    if (code === LZW_CLEAR) {
+      next = LZW_END + 1;
+      width = 9;
+      previous = -1;
+      continue;
+    }
+    if (code > (previous < 0 ? 255 : next)) throw damaged('lzw code');
+    if (previous >= 0 && next < LZW_CODES) {
+      // the code that is being made may be the one that is read: it then starts and ends alike
+      const start = first[code === next ? previous : code] ?? 0;
+      before[next] = previous;
+      last[next] = start;
+      first[next] = first[previous] ?? 0;
+      lengths[next] = (lengths[previous] ?? 0) + 1;
+      next++;
+      if (next >= (1 << width) - 1 && width < 12) width++;
+    }
+    const length = lengths[code] ?? 0;
+    let from = code;
+    for (let i = filled + length - 1; i >= filled; i--) {
+      // a byte past the end is not kept
+      target[i] = last[from] ?? 0;
+      from = before[from] ?? 0;
+    }
+    filled += length;
+    previous = code;
+  }
+  if (filled < needed) throw damaged('lzw data ends early');
+}
+
 /** The JPEG of one strip or tile: the tables of the directory in front of it, as `UTIF.js` does. */
-function jpegBytes(tables: number[] | undefined, data: Uint8Array, at: number, length: number) {
+function jpegBytes(tables: readonly number[], data: Uint8Array, at: number, length: number) {
   const body = data.subarray(at, at + length);
-  if (!tables) return body;
+  if (tables.length === 0) return body;
   const end = tables.findIndex((byte, i) => byte === 0xff && tables[i + 1] === 0xd9);
   const head = tables.slice(0, end < 0 ? tables.length : end);
   const skip = body[0] === 0xff && body[1] === 0xd8 ? 2 : 0;
@@ -92,7 +159,6 @@ function jpegBytes(tables: number[] | undefined, data: Uint8Array, at: number, l
  */
 function decodeJpeg(
   info: TiffInfo,
-  tags: Tags,
   data: Uint8Array,
   at: number,
   length: number,
@@ -101,7 +167,7 @@ function decodeJpeg(
   rows: number,
   needed: number
 ): void {
-  const jpeg = jpegBytes(tags.t347, data, at, length);
+  const jpeg = jpegBytes(info.jpegTables, data, at, length);
   // checked before decoding: a few bytes can claim a picture of gigabytes, and one of another width would be drawn askew
   const size = jpegSize(jpeg);
   if (size?.width !== width || size.height < 1 || size.height > rows) throw damaged('jpeg size');
@@ -126,7 +192,6 @@ function decodeJpeg(
 /** One strip or tile, unpacked into `target` (with room for all its rows, so that a padded last strip fits). */
 function unpack(
   info: TiffInfo,
-  ifd: object,
   data: Uint8Array,
   index: number,
   target: Uint8Array,
@@ -137,21 +202,34 @@ function unpack(
   const at = info.offsets[index] ?? 0;
   const length = info.counts[index] ?? target.length;
   if (info.compression === 7) {
-    decodeJpeg(info, ifd as Tags, data, at, length, target, width, rows, needed);
+    decodeJpeg(info, data, at, length, target, width, rows, needed);
     return;
   }
-  if (DEFLATE.has(info.compression)) {
-    const plain = new Uint8Array(target.length);
-    inflateInto(plain, data.subarray(at, at + length), needed);
-    // as uncompressed data it only gets the byte order and the predictor undone
-    lib.decode._decompress(ifd, [], plain, 0, plain.length, 1, target, 0, 1, width, rows);
-    return;
+  // the tags the library looks at; it undoes the byte order and the predictor too
+  const tags = {
+    t258: info.bits,
+    t277: [info.samples],
+    t317: [info.predictor],
+    isLE: info.littleEndian,
+  };
+  let source = data;
+  let start = at;
+  let size = length;
+  let compression = info.compression;
+  if (DEFLATE.has(compression) || compression === LZW) {
+    source = new Uint8Array(target.length);
+    const into = compression === LZW ? lzwInto : inflateInto;
+    into(source, data.subarray(at, at + length), needed);
+    start = 0;
+    compression = 1;
   }
-  lib.decode._decompress(ifd, [], data, at, length, info.compression, target, 0, 1, width, rows);
+  // an uncompressed strip is never read past its rows, whatever length the file claims
+  if (compression === 1) size = Math.min(target.length, source.length - start);
+  lib.decode._decompress(tags, [], source, start, size, compression, target, 0, 1, width, rows);
 }
 
 /** The rows of the picture as stored, one after the other, each `rowBytes` long. */
-export function readRows(info: TiffInfo, ifd: object, data: Uint8Array): Uint8Array {
+export function readRows(info: TiffInfo, data: Uint8Array): Uint8Array {
   const rowSize = rowBytes(info, info.width);
   const out = new Uint8Array(info.height * rowSize);
   const n = chunkCount(info);
@@ -161,7 +239,7 @@ export function readRows(info: TiffInfo, ifd: object, data: Uint8Array): Uint8Ar
     const tile = new Uint8Array(info.tileHeight * tileRow);
     for (let index = 0; index < n; index++) {
       tile.fill(0);
-      unpack(info, ifd, data, index, tile, info.tileWidth, info.tileHeight, tile.length);
+      unpack(info, data, index, tile, info.tileWidth, info.tileHeight, tile.length);
       const left = ((index % across) * info.tileWidth * (info.bits[0] ?? 1) * info.samples) / 8;
       const top = Math.floor(index / across) * info.tileHeight;
       const rows = Math.min(info.tileHeight, info.height - top);
@@ -177,7 +255,7 @@ export function readRows(info: TiffInfo, ifd: object, data: Uint8Array): Uint8Ar
     strip.fill(0);
     const top = index * info.rowsPerStrip;
     const rows = Math.min(info.rowsPerStrip, info.height - top);
-    unpack(info, ifd, data, index, strip, info.width, info.rowsPerStrip, rows * rowSize);
+    unpack(info, data, index, strip, info.width, info.rowsPerStrip, rows * rowSize);
     out.set(strip.subarray(0, rows * rowSize), top * rowSize);
   }
   return out;
@@ -201,13 +279,8 @@ function greyPainter(info: TiffInfo, rows: Uint8Array, rowSize: number): Painter
   };
 }
 
-function painter(
-  info: TiffInfo,
-  palette: number[] | undefined,
-  rows: Uint8Array,
-  rowSize: number
-): Painter {
-  const { samples } = info;
+function painter(info: TiffInfo, rows: Uint8Array, rowSize: number): Painter {
+  const { samples, palette } = info;
   const wide = info.bits[0] === 16 ? 2 : 1;
   switch (info.photometric) {
     case 0:
@@ -216,7 +289,7 @@ function painter(
     case 3:
       return (x, y, out, at) => {
         const index = rows[y * rowSize + x] ?? 0;
-        for (let k = 0; k < 3; k++) out[at + k] = (palette?.[k * 256 + index] ?? 0) >> 8;
+        for (let k = 0; k < 3; k++) out[at + k] = (palette[k * 256 + index] ?? 0) >> 8;
       };
     case 5:
       return (x, y, out, at) => {
@@ -235,10 +308,9 @@ function painter(
 }
 
 /** The picture as RGBA, 8 bits per channel, from the rows as stored. */
-export function toRgba(info: TiffInfo, ifd: object, rows: Uint8Array): Uint8ClampedArray {
-  const palette = (ifd as Tags).t320;
-  if (info.photometric === 3 && (palette?.length ?? 0) < 768) throw damaged('no palette');
-  const paint = painter(info, palette, rows, rowBytes(info, info.width));
+export function toRgba(info: TiffInfo, rows: Uint8Array): Uint8ClampedArray {
+  if (info.photometric === 3 && info.palette.length < 768) throw damaged('no palette');
+  const paint = painter(info, rows, rowBytes(info, info.width));
   const out = new Uint8ClampedArray(info.width * info.height * 4);
   let at = 0;
   for (let y = 0; y < info.height; y++) {

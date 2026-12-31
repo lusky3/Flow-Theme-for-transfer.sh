@@ -196,4 +196,38 @@ describe('TIFF files in a real browser', () => {
     assert.match((await open('tile.tif', tile)).card ?? '', /very large tiles/);
     assert.deepEqual(page.errors, []);
   });
+
+  test('a chain of directories that loops, or a strip that claims gigabytes, is answered at once', async () => {
+    const plain = readFileSync(`${dir}rgb8-strips-lzw-le.tif`);
+    const at = plain.readUInt32LE(4);
+    const looped = Buffer.from(plain);
+    looped.writeUInt32LE(at, at + 2 + plain.readUInt16LE(at) * 12);
+    const white = [
+      [256, 64],
+      [257, 64],
+      [258, 8],
+      [259, 1],
+      [262, 1],
+      [273, 'data'],
+      [277, 1],
+      [278, 64],
+      [279, 0xfffffff0],
+    ];
+    for (const [name, body] of [
+      ['loop.tif', looped],
+      ['claims.tif', tiffOf(white, Buffer.alloc(64 * 64, 255))],
+    ]) {
+      const started = Date.now();
+      const shown = await open(name, body);
+      assert.equal(shown.card, undefined, `${name}: ${shown.card}`);
+      // far below the 20 seconds after which the decoder is stopped
+      assert.ok(Date.now() - started < 10_000, name);
+    }
+    assert.deepEqual(page.errors, []);
+  });
+
+  test('a BigTIFF is refused by name, not called damaged', async () => {
+    const big = Buffer.from([0x49, 0x49, 0x2b, 0, 8, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert.match((await open('big.tif', big)).card ?? '', /this kind of TIFF \(BigTIFF\)/);
+  });
 });

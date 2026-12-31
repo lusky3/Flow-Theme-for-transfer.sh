@@ -4,9 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import * as UTIF from 'utif2';
 import { checkComplete, readTiffInfo, unsupportedDetail } from './tiffInfo';
-import { inflateInto, jpegSize, readRows, toRgba } from './tiffPixels';
+import { inflateInto, jpegSize, lzwInto, readRows, toRgba } from './tiffPixels';
 
 const DIR = 'e2e/photo-fixtures/tiff/';
 interface Shown {
@@ -29,10 +28,7 @@ function decode(bytes: Uint8Array): Uint8ClampedArray {
   if (!info) throw new Error('no header');
   expect(unsupportedDetail(info)).toBeNull();
   checkComplete(info, bytes.length);
-  const buffer = bytes.slice().buffer;
-  const ifd = UTIF.decode(buffer)[0] as unknown as Record<string, unknown>;
-  ifd.isLE = bytes[0] === 0x49;
-  return toRgba(info, ifd, readRows(info, ifd, new Uint8Array(buffer)));
+  return toRgba(info, readRows(info, bytes));
 }
 
 describe('TIFF files that are promised', () => {
@@ -115,6 +111,26 @@ function withTag(name: string, tag: number, value: number): Uint8Array {
   throw new Error(`no tag ${tag}`);
 }
 
+/** LZW data for a run of the byte 7, made of `codes` codes that each stand for one byte more than the last. */
+function lzwRun(codes: number): Uint8Array {
+  const bits: number[] = [];
+  const put = (code: number, width: number) => {
+    for (let i = width - 1; i >= 0; i--) bits.push((code >> i) & 1);
+  };
+  put(256, 9);
+  put(7, 9);
+  let width = 9;
+  for (let next = 258; next < 257 + codes && next < 4095; next++) {
+    put(next, width);
+    if (next + 1 >= (1 << width) - 1 && width < 12) width++;
+  }
+  put(257, width);
+  while (bits.length % 8 !== 0) bits.push(0);
+  return Uint8Array.from({ length: bits.length / 8 }, (_, i) =>
+    bits.slice(i * 8, i * 8 + 8).reduce((byte, bit) => byte * 2 + bit, 0)
+  );
+}
+
 describe('TIFF files that ask for too much, or hold too little', () => {
   it('stops unpacking deflate data once the strip is full', () => {
     const packed = deflateSync(new Uint8Array(200 * 1024 * 1024).fill(7));
@@ -158,6 +174,45 @@ describe('TIFF files that ask for too much, or hold too little', () => {
     const { width = 0 } = readTiffInfo(load(name)) ?? {};
     expect(() => decode(withTag(name, 256, width - 8))).toThrow(/jpeg size/);
     expect(() => decode(withTag(name, 278, 4))).toThrow(/not all in the file|jpeg size/);
+  });
+
+  it('stops unpacking LZW data once the strip is full', () => {
+    // clear, then ever longer runs of one byte: each code is one more than the last
+    const target = new Uint8Array(1000);
+    const packed = lzwRun(4000);
+    lzwInto(target, packed, 1000);
+    expect(target.every((byte) => byte === 7)).toBe(true);
+    expect(() => {
+      lzwInto(new Uint8Array(100_000_000), packed, 100_000_000);
+    }).toThrow(/ends early/);
+  });
+
+  it('is damaged when an LZW code was never made, and names the LZW of old writers', () => {
+    // clear (256), then the code 300, 9 bits each
+    const bad = Uint8Array.from([0x80, 0x4b, 0, 0, 0]);
+    expect(() => {
+      lzwInto(new Uint8Array(10), bad, 10);
+    }).toThrow(/lzw code/);
+    expect(() => {
+      lzwInto(new Uint8Array(10), Uint8Array.from([0, 1, 2]), 10);
+    }).toThrow(/old LZW/);
+  });
+
+  it('never reads the directories after the first, so a chain that loops is harmless', () => {
+    const name = 'rgb8-strips-lzw-le.tif';
+    const bytes = load(name);
+    const view = new DataView(bytes.buffer);
+    const at = view.getUint32(4, true);
+    view.setUint32(at + 2 + view.getUint16(at, true) * 12, at, true);
+    expect(decode(bytes)).toEqual(decode(load(name)));
+  });
+
+  it('reads no more of an uncompressed strip than its rows, whatever length the file claims', () => {
+    const name = 'rgb8-strips-none-le.tif';
+    const bytes = load(name);
+    const info = readTiffInfo(bytes) as NonNullable<ReturnType<typeof readTiffInfo>>;
+    const claimed = { ...info, counts: info.counts.map(() => 0xffff_fff0) };
+    expect(readRows(claimed, bytes)).toEqual(readRows(info, bytes));
   });
 
   it('reads the size of a JPEG from its headers', () => {
