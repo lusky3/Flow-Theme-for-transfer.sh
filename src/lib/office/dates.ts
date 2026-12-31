@@ -25,7 +25,10 @@ function bareFormat(code: string): string {
 
 /** True when the first section counts elapsed time: it has `[h]`, `[m]` or `[s]`. */
 function isElapsed(code: string): boolean {
-  const first = code.replaceAll(/"[^"]*"/g, '').split(';')[0].replaceAll(/\\./g, '');
+  const first = code
+    .replaceAll(/"[^"]*"/g, '')
+    .split(';')[0]
+    .replaceAll(/\\./g, '');
   return /\[(?:h+|m+|s+)\]/i.test(first);
 }
 

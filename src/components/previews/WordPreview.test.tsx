@@ -16,6 +16,7 @@ const RESULT = {
   html: '<h1>Title</h1><p>Body <a href="javascript:x()">bad</a> <a href="https://a.example/">ok</a></p>',
   chars: 9,
   cut: false,
+  byElements: false,
   skippedImages: 0,
 };
 
@@ -168,5 +169,11 @@ describe('wordNote', () => {
   it('is null when everything is shown', () => {
     expect(wordNote(RESULT)).toBeNull();
     expect(wordNote({ ...RESULT, skippedImages: 1 })).toMatch(/^1 pictures are left out/);
+  });
+
+  it('says that a document with too many elements is cut', () => {
+    expect(wordNote({ ...RESULT, cut: true, byElements: true })).toMatch(
+      /^Only the first part is shown, because the document has more than 20,000 elements/
+    );
   });
 });

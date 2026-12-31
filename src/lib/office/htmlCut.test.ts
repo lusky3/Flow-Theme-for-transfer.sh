@@ -5,7 +5,12 @@ describe('cutHtml', () => {
   it('keeps a short document whole', () => {
     const html =
       '<h1>Title</h1><p>Some <strong>text</strong><br />and an <img src="data:image/png;base64,AAAA" /></p>';
-    expect(cutHtml(html, 100)).toEqual({ html, cut: false, chars: 'TitleSome textand an '.length });
+    expect(cutHtml(html, 100)).toEqual({
+      html,
+      cut: false,
+      chars: 'TitleSome textand an '.length,
+      byElements: false,
+    });
   });
 
   it('cuts inside a paragraph and closes what is open', () => {
@@ -51,5 +56,22 @@ describe('cutHtml', () => {
     expect(out.chars).toBe(2_000_000);
     expect(out.html.length).toBeLessThan(300_100);
     expect(out.html.endsWith('</p>')).toBe(true);
+  });
+
+  it('cuts a document of empty cells by the number of elements', () => {
+    const html = '<table>' + '<tr><td></td><td></td></tr>'.repeat(100) + '</table><p>after</p>';
+    const out = cutHtml(html, 1_000_000, 51);
+    expect(out.cut).toBe(true);
+    expect(out.byElements).toBe(true);
+    expect(out.html).toBe(
+      '<table>' + '<tr><td></td><td></td></tr>'.repeat(16) + '<tr><td></td></tr></table>'
+    );
+    expect(out.chars).toBe('after'.length);
+    expect(out.html.match(/<(?!\/)/g)).toHaveLength(51);
+  });
+
+  it('does not count closing tags or comments as elements', () => {
+    const out = cutHtml('<p>a<!-- x --></p><p>b</p>', 100, 2);
+    expect(out).toMatchObject({ cut: false, byElements: false });
   });
 });

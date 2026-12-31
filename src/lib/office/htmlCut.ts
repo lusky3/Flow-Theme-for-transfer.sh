@@ -4,6 +4,8 @@ export interface Cut {
   readonly cut: boolean;
   /** Characters of text in the whole document. */
   readonly chars: number;
+  /** True when the cut was made because of the number of elements, not the text. */
+  readonly byElements: boolean;
 }
 
 const VOID = new Set(['br', 'hr', 'img', 'wbr', 'col']);
@@ -43,16 +45,27 @@ function track(open: string[], tag: RegExpMatchArray): void {
 }
 
 /**
- * Keeps about the first `maxChars` characters of the text of some HTML and closes every element
- * that is still open, so that the result is whole HTML. It cuts inside a paragraph if need be, never
- * inside a tag or a character reference. Attributes are not counted, so a picture stored in an
- * `img` does not use any of the allowance.
+ * Keeps about the first `maxChars` characters of the text of some HTML, and at most `maxElements`
+ * elements, and closes every element that is still open, so that the result is whole HTML. It cuts
+ * inside a paragraph if need be, never inside a tag or a character reference. Attributes are not
+ * counted, so a picture stored in an `img` does not use any of the allowance. Elements are counted
+ * too because a table of empty cells has no text and can still fill the page.
  */
-export function cutHtml(html: string, maxChars: number): Cut {
+export function cutHtml(html: string, maxChars: number, maxElements = Infinity): Cut {
   const open: string[] = [];
   let chars = 0;
+  let elements = 0;
   for (const piece of html.matchAll(PIECE)) {
     const isTag = piece[2] !== undefined;
+    if (isTag && piece[1] !== '/' && ++elements > maxElements) {
+      const rest = countText(html.slice(piece.index));
+      return {
+        html: html.slice(0, piece.index) + closers(open),
+        cut: true,
+        chars: chars + rest,
+        byElements: true,
+      };
+    }
     if (isTag) track(open, piece);
     const size = textSize(piece[0], isTag);
     if (chars + size <= maxChars) {
@@ -66,7 +79,8 @@ export function cutHtml(html: string, maxChars: number): Cut {
       html: html.slice(0, piece.index) + piece[0].slice(0, keep) + closers(open),
       cut: true,
       chars: chars + size + rest,
+      byElements: false,
     };
   }
-  return { html, cut: false, chars };
+  return { html, cut: false, chars, byElements: false };
 }

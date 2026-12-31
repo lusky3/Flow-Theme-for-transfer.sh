@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { MAX_DOC_CHARS } from '../../lib/office/office';
+import { MAX_DOC_CHARS, MAX_DOC_ELEMENTS } from '../../lib/office/office';
 import { cleanWordHtml } from '../../lib/office/wordHtml';
 import type { WordResult } from '../../lib/office/wordCodec';
 import { convertInWorker } from '../../lib/wordRun';
@@ -12,7 +12,11 @@ const count = (n: number) => n.toLocaleString('en-US');
 /** What is not shown, in words, or null when the whole document is. */
 export function wordNote(result: WordResult): string | null {
   const parts: string[] = [];
-  if (result.cut) {
+  if (result.byElements) {
+    parts.push(
+      `only the first part is shown, because the document has more than ${count(MAX_DOC_ELEMENTS)} elements (paragraphs, table cells and the like)`
+    );
+  } else if (result.cut) {
     parts.push(
       `only the first ${count(MAX_DOC_CHARS)} of ${count(result.chars)} characters are shown`
     );

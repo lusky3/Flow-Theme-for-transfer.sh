@@ -1,6 +1,7 @@
 import mammoth from 'mammoth';
 import {
   MAX_DOC_CHARS,
+  MAX_DOC_ELEMENTS,
   MAX_DOC_IMAGES,
   MAX_IMAGE_BYTES,
   failureCode,
@@ -14,6 +15,8 @@ export interface WordResult {
   readonly html: string;
   readonly chars: number;
   readonly cut: boolean;
+  /** True when the cut was made because the document has too many elements (cells, paragraphs). */
+  readonly byElements: boolean;
   /** Pictures that were left out: too many, too large, or not PNG or JPEG. */
   readonly skippedImages: number;
 }
@@ -50,7 +53,7 @@ function pictureConverter(counter: { skipped: number }) {
 /**
  * Turns a `.docx` into simple HTML. The file is unpacked and checked first, and mammoth is given a
  * new ZIP of only what was checked; embedded style maps are ignored, linked files cannot be opened,
- * and the text is cut to about 300,000 characters.
+ * and the document is cut to about 300,000 characters and 20,000 elements.
  */
 export async function convertWord(bytes: Uint8Array): Promise<WordReply> {
   try {
@@ -65,8 +68,8 @@ export async function convertWord(bytes: Uint8Array): Promise<WordReply> {
         externalFileAccess: false,
       }
     );
-    const { html, cut, chars } = cutHtml(result.value, MAX_DOC_CHARS);
-    return { ok: true, html, cut, chars, skippedImages: counter.skipped };
+    const { html, cut, chars, byElements } = cutHtml(result.value, MAX_DOC_CHARS, MAX_DOC_ELEMENTS);
+    return { ok: true, html, cut, chars, byElements, skippedImages: counter.skipped };
   } catch (error) {
     return { ok: false, code: failureCode(error) };
   }

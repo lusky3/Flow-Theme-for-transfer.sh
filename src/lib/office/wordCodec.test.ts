@@ -107,6 +107,24 @@ describe('convertWord', () => {
     expect(result.html.endsWith('</p>')).toBe(true);
   });
 
+  it(
+    'cuts a small file with a table of 500,000 empty cells, and says so',
+    { timeout: 30_000 },
+    async () => {
+      const cell = '<w:tc><w:p/></w:tc>';
+      const row = `<w:tr>${cell.repeat(100)}</w:tr>`;
+      const file = docx(`<w:tbl>${row.repeat(5000)}</w:tbl>` + paragraph('last'));
+      expect(file.length).toBeLessThan(200_000);
+      const started = performance.now();
+      const result = await convert(file);
+      expect(result.cut).toBe(true);
+      expect(result.byElements).toBe(true);
+      expect(result.html.match(/<(?!\/)/g)?.length).toBeLessThanOrEqual(20_000);
+      expect(cleanWordHtml(result.html).match(/<(?!\/)/g)?.length).toBeLessThan(20_100);
+      expect(performance.now() - started).toBeLessThan(10_000);
+    }
+  );
+
   it('refuses a document type declaration before mammoth sees the file', async () => {
     const convertToHtml = vi.spyOn(mammoth, 'convertToHtml');
     const prolog = '<!DOCTYPE x [<!ENTITY a "b">]>';
