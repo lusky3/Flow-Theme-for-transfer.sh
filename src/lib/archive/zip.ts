@@ -332,8 +332,11 @@ function join(chunks: readonly Uint8Array[], length: number): Uint8Array {
 /** Bytes of packed data given to the decompressor at a time. At the best ratio of deflate, 1,032 to 1, this is 16 MB out. */
 const FEED_PIECE = 16 * 1024;
 
-/** A file that unpacks to less than this is always read to its end. */
-const READ_WHOLE_BELOW = 4 * 1024 * 1024;
+/**
+ * A file that unpacks to less than this is always read to its end. It is small so that a workbook of
+ * a hundred sheets, each of which stops after its first rows, stays within what may be unpacked.
+ */
+const READ_WHOLE_BELOW = 256 * 1024;
 
 /** What `inflate` gives: the data, and whether it is all of the file. */
 interface Inflated {
@@ -381,7 +384,7 @@ async function inflate(
         throw new ArchiveLimitError('the file unpacks to more data than is read here.');
       }
       chunks.push(value);
-      // a file that unpacks to a few megabytes is read whole, so that what is counted in it is exact
+      // a file that unpacks to a few hundred kilobytes is read whole, so that what is counted in it is exact
       if (stop?.(value) && length >= READ_WHOLE_BELOW) {
         complete = false;
         await reader.cancel();

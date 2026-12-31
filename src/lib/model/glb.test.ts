@@ -26,6 +26,12 @@ function refusal(file: Uint8Array): ModelError {
 
 const code = (file: Uint8Array) => refusal(file).code;
 
+const reusedNodes = (count: number) => {
+  const list: Json[] = [{ children: Array.from({ length: count }, (_, i) => i + 1) }];
+  for (let i = 0; i < count; i++) list.push({ mesh: 0 });
+  return list;
+};
+
 describe('inspectGlb: what is accepted', () => {
   it('counts the triangles of a cube', () => {
     expect(inspectGlb(cubeGlb())).toEqual({ triangles: 12 });
@@ -122,8 +128,8 @@ describe('inspectGlb: a tiny file that asks for too much', () => {
       ];
     });
     expect(file.length).toBeLessThan(10_000);
-    // a million meshes of twelve triangles each
-    expect(code(file)).toBe('too-large');
+    // a million reuses of one part
+    expect(code(file)).toBe('too-complex');
   });
 
   it('refuses triangles over the limit, counted with every reuse', () => {
@@ -134,6 +140,42 @@ describe('inspectGlb: a tiny file that asks for too much', () => {
     });
     expect(code(file)).toBe('too-large');
     expect(modelReason('too-large')).toMatch(/more than 2,000,000 triangles/);
+  });
+
+  it('refuses a mesh with too many primitives, at once, though they share one accessor', () => {
+    const file = cubeWith((json) => {
+      json.meshes = [
+        { primitives: Array.from({ length: 10_000 }, () => ({ attributes: { POSITION: 0 } })) },
+      ];
+    });
+    expect(code(file)).toBe('too-complex');
+    expect(modelReason('too-complex')).toMatch(/more memory or more parts/);
+  });
+
+  it('counts the parts of the whole scene with every reuse of a mesh', () => {
+    const file = cubeWith((json) => {
+      json.meshes = [
+        { primitives: Array.from({ length: 100 }, () => ({ attributes: { POSITION: 0 } })) },
+      ];
+      json.nodes = [{ children: Array.from({ length: 41 }, (_, i) => i + 1) }, ...many(41)];
+      for (let i = 1; i <= 41; i++) (json.nodes as Json[])[i].mesh = 0;
+    });
+    expect(code(file)).toBe('too-complex');
+    // 40 reuses of 100 parts is exactly the limit
+    const fits = cubeWith((json) => {
+      json.meshes = [
+        { primitives: Array.from({ length: 100 }, () => ({ attributes: { POSITION: 0 } })) },
+      ];
+      json.nodes = [{ children: Array.from({ length: 40 }, (_, i) => i + 1) }, ...many(40)];
+      for (let i = 1; i <= 40; i++) (json.nodes as Json[])[i].mesh = 0;
+    });
+    expect(inspectGlb(fits).triangles).toBe(40 * 100 * 12);
+  });
+
+  it('refuses a mesh that 49,000 nodes reuse, and keeps 3,000 separate parts', () => {
+    expect(code(cubeWith((json) => (json.nodes = reusedNodes(49_000))))).toBe('too-complex');
+    const three = cubeWith((json) => (json.nodes = reusedNodes(3000)));
+    expect(inspectGlb(three).triangles).toBe(3000 * 12);
   });
 
   it('stops a scene that contains itself', () => {

@@ -214,6 +214,25 @@ export function reusedMeshGlb() {
   return glb(model, meshParts(cubeTriangles(2)));
 }
 
+/** A GLB whose one mesh has `count` primitives that all draw the same cube. */
+export function manyPrimitivesGlb(count) {
+  const model = readJson(cubeGlb());
+  model.meshes = [
+    { primitives: Array.from({ length: count }, () => ({ attributes: { POSITION: 0 } })) },
+  ];
+  return glb(model, meshParts(cubeTriangles(2)));
+}
+
+/** A GLB of `count` nodes that reuse one mesh, all in the same place, so every part covers the picture. */
+export function reusedNodesGlb(count) {
+  const model = readJson(cubeGlb());
+  model.nodes = [
+    { children: Array.from({ length: count }, (_, i) => i + 1) },
+    ...Array.from({ length: count }, () => ({ mesh: 0 })),
+  ];
+  return glb(model, meshParts(cubeTriangles(2)));
+}
+
 /** A GLB that needs Draco. */
 export function dracoGlb() {
   const model = readJson(cubeGlb());

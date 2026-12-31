@@ -18,7 +18,9 @@ import {
   dracoGlb,
   externalGlb,
   hugeAccessorGlb,
+  manyPrimitivesGlb,
   reusedMeshGlb,
+  reusedNodesGlb,
 } from './model-fixtures.mjs';
 
 const BACKEND = PORT;
@@ -594,12 +596,14 @@ describe('3D model viewer on the real server', () => {
   test('GLB files that ask for too much, or for other files, show the card at once and load nothing', async () => {
     const cases = [
       ['accessor.glb', hugeAccessorGlb(), /more memory or more parts/],
-      ['reused.glb', reusedMeshGlb(), /more than 2,000,000 triangles/],
+      ['reused.glb', reusedMeshGlb(), /more memory or more parts/],
+      ['primitives.glb', manyPrimitivesGlb(10_000), /more memory or more parts/],
+      ['parts.glb', reusedNodesGlb(49_000), /more memory or more parts/],
       ['draco.glb', dracoGlb(), /KHR_draco_mesh_compression/],
       ['external.glb', externalGlb(), /needs files outside it/],
     ];
     for (const [name, body, reason] of cases) {
-      assert.ok(body.length < 10_000, `${name} is ${body.length} bytes`);
+      assert.ok(body.length < 1_000_000, `${name} is ${body.length} bytes`);
       const { url } = await upload(name, body);
       const page = await newPage();
       const started = Date.now();
@@ -613,6 +617,27 @@ describe('3D model viewer on the real server', () => {
       assert.ok((await responseTime(page)) < 1000, `${name}: the page still answers`);
       assertNoOutsideRequests(page, BASE);
     }
+  });
+
+  test('a GLB with as many overlapping parts as is accepted shows within 5 seconds', async () => {
+    const { url } = await upload('parts.glb', reusedNodesGlb(3900));
+    const page = await newPage();
+    const started = Date.now();
+    await page.goto(url, { waitUntil: 'load' });
+    if (hasWebGl) {
+      await page.getByText(/^46,800 triangles/).waitFor({ timeout: 60000 });
+      // a screenshot waits for the graphics card, so this is when the picture is really drawn
+      const summarised = Date.now() - started;
+      await page.locator('canvas').screenshot();
+      console.log(
+        `parts.glb: summary after ${summarised} ms, drawn after ${Date.now() - started} ms`
+      );
+    } else {
+      await page.getByText(NO_WEBGL).waitFor({ timeout: 5000 });
+    }
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 5000, `shown after ${elapsed} ms`);
+    assert.ok((await responseTime(page)) < 1000, 'the page still answers');
   });
 
   test('a binary STL and an OBJ close to 25 MB show within 10 seconds and the page responds', async () => {

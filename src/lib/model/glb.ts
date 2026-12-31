@@ -18,6 +18,10 @@ export const GLB_LIMITS = {
   images: 32,
   /** Pixels of all embedded pictures together. */
   pixels: 64 * 1024 * 1024,
+  /** Primitives of one mesh. Each is drawn on its own, so each costs a draw call however few triangles it has. */
+  primitives: 4_000,
+  /** Parts drawn in the whole scene: the primitives of every mesh, counted once for every reuse of the mesh. */
+  parts: 4_000,
   /** Nodes that are visited from the scene, counting a node once for every way to reach it. */
   visits: 200_000,
 } as const;
@@ -144,6 +148,11 @@ function checkCounts(json: Json): void {
   limit('nodes', GLB_LIMITS.nodes);
   limit('meshes', GLB_LIMITS.meshes);
   limit('images', GLB_LIMITS.images);
+  for (const mesh of listOf(json, 'meshes')) {
+    if (isObject(mesh) && listOf(mesh, 'primitives').length > GLB_LIMITS.primitives) {
+      throw new ModelError('too-complex', 'too many primitives in a mesh');
+    }
+  }
   for (const key of ['accessors', 'bufferViews', 'materials', 'textures', 'skins', 'animations']) {
     limit(key, GLB_LIMITS.items);
   }
@@ -214,15 +223,21 @@ function drawnElements(entry: Json, accessors: readonly number[]): number | null
   return count;
 }
 
-/** The triangles one mesh draws once. */
-function meshTriangles(mesh: Json, accessors: readonly number[]): number {
+/** What one mesh draws once: its triangles and its parts (one for each primitive). */
+interface MeshCost {
+  readonly triangles: number;
+  readonly parts: number;
+}
+
+function meshCost(mesh: Json, accessors: readonly number[]): MeshCost {
   let triangles = 0;
-  for (const entry of listOf(mesh, 'primitives')) {
+  const primitives = listOf(mesh, 'primitives');
+  for (const entry of primitives) {
     if (!isObject(entry)) throw damaged('a primitive is not an object');
     const count = drawnElements(entry, accessors);
     if (count !== null) triangles += drawnTriangles(entry.mode ?? TRIANGLES, count);
   }
-  return triangles;
+  return { triangles, parts: primitives.length };
 }
 
 /** How many copies of its mesh a node draws: one, or the count of an instancing extension. */
@@ -239,27 +254,34 @@ function instancesOf(node: Json, accessors: readonly number[]): number {
 
 /**
  * Triangles of the scene that is shown, counted once for every way a node is reached, so that a mesh
- * used a million times is a million meshes. Stops as soon as the count or the number of visits is
- * over the limit.
+ * used a million times is a million meshes. Every part is drawn on its own, and the time to draw
+ * grows with the number of parts, so they are counted the same way. Stops as soon as the triangles,
+ * the parts or the number of visits is over the limit.
  */
 function sceneTriangles(json: Json, accessors: readonly number[]): number {
   const nodes = listOf(json, 'nodes');
   const meshes = listOf(json, 'meshes');
   const scene = item(listOf(json, 'scenes'), json.scene ?? 0, 'scene');
-  const cache = new Map<number, number>();
+  const cache = new Map<number, MeshCost>();
   const stack: unknown[] = [...listOf(scene, 'nodes')];
   let visits = stack.length;
   let triangles = 0;
+  let parts = 0;
   while (stack.length > 0) {
     const node = item(nodes, stack.pop(), 'node');
     visits += listOf(node, 'children').length;
     if (visits > GLB_LIMITS.visits) throw new ModelError('too-complex', 'too many nodes in use');
     stack.push(...listOf(node, 'children'));
     if (typeof node.mesh !== 'number') continue;
-    if (!cache.has(node.mesh)) {
-      cache.set(node.mesh, meshTriangles(item(meshes, node.mesh, 'mesh'), accessors));
+    let cost = cache.get(node.mesh);
+    if (!cost) {
+      cost = meshCost(item(meshes, node.mesh, 'mesh'), accessors);
+      cache.set(node.mesh, cost);
     }
-    triangles += (cache.get(node.mesh) ?? 0) * instancesOf(node, accessors);
+    const copies = instancesOf(node, accessors);
+    parts += cost.parts * copies;
+    if (parts > GLB_LIMITS.parts) throw new ModelError('too-complex', 'too many parts to draw');
+    triangles += cost.triangles * copies;
     if (triangles > MAX_TRIANGLES) throw new ModelError('too-large', 'too many triangles');
   }
   return triangles;

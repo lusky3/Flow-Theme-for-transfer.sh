@@ -38,9 +38,28 @@ describe('parseStl', () => {
   it('does not believe the count in the header', () => {
     // says four billion triangles in a file of 684 bytes
     expect(code(() => parseStl(binaryStl(cubeTriangles(), 4_000_000_000)))).toBe('damaged');
-    // says one fewer than it has, and one more
-    expect(code(() => parseStl(binaryStl(cubeTriangles(), 11)))).toBe('damaged');
+    // says one more than it has
     expect(code(() => parseStl(binaryStl(cubeTriangles(), 13)))).toBe('damaged');
+    // says one fewer: the triangles it names fit, and the rest is left over
+    expect(parseStl(binaryStl(cubeTriangles(), 11)).triangles).toBe(11);
+  });
+
+  it('reads a binary STL that has extra bytes after the last triangle', () => {
+    for (const extra of [1, 2, 50, 1000]) {
+      const file = binaryStl(cubeTriangles());
+      const longer = new Uint8Array(file.length + extra);
+      longer.set(file);
+      expect(parseStl(longer).triangles).toBe(12);
+    }
+    // a text STL is still text
+    const text = asciiStl(cubeTriangles());
+    expect(parseStl(text).triangles).toBe(12);
+  });
+
+  it('refuses a count over the limit in a long file before it makes anything', () => {
+    const file = new Uint8Array(84 + 2_000_001 * 50 + 2);
+    new DataView(file.buffer).setUint32(80, 2_000_001, true);
+    expect(code(() => parseStl(file))).toBe('too-large');
   });
 
   it('refuses more than 2,000,000 triangles before it makes anything', () => {

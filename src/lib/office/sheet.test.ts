@@ -298,6 +298,24 @@ describe('a large sheet', () => {
     expect(reply.sheets[0].rowsAtLeast).toBe(true);
   }, 30_000);
 
+  it('shows a workbook of 16 sheets that unpack to 87 MB, as XlsxWriter writes them', async () => {
+    const xml = `<sheetData>${bigRows(9000, 20)}</sheetData>`;
+    const sheets = Array.from({ length: 16 }, (_, i) => ({ name: `S${i + 1}`, xml }));
+    const reply = await readSheetFile(xlsx(sheets));
+    if (!reply.ok) throw new Error(`failed: ${reply.code}`);
+    expect(reply.sheets).toHaveLength(16);
+    expect(reply.sheets.every((sheet) => sheet.rows.length === 1000)).toBe(true);
+  }, 60_000);
+
+  it('shows all 100 sheets that may be shown when each has 1,200 ordinary rows', async () => {
+    const xml = `<sheetData>${bigRows(1200, 6)}</sheetData>`;
+    const sheets = Array.from({ length: 100 }, (_, i) => ({ name: `S${i + 1}`, xml }));
+    const reply = await readSheetFile(xlsx(sheets));
+    if (!reply.ok) throw new Error(`failed: ${reply.code}`);
+    expect(reply.sheets).toHaveLength(100);
+    expect(reply.sheets[99].rows).toHaveLength(1000);
+  }, 60_000);
+
   it('counts the rows of a sheet that fits in one piece, with or without a stated size', async () => {
     const xml = `<sheetData>${bigRows(1500, 2)}</sheetData>`;
     const reply = await readSheetFile(xlsx([{ name: 'S', xml }]));

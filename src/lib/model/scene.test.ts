@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BufferGeometry, Mesh, MeshStandardMaterial, Object3D, Texture } from 'three';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Mesh,
+  MeshStandardMaterial,
+  Object3D,
+  Texture,
+} from 'three';
 import { FakeRenderer } from '../../test/fakeRenderer';
 import { binaryStl, cubeTriangles } from '../../test/modelFiles';
 import { ModelError } from './errors';
 import { parseStl } from './stl';
-import { ModelScene, disposeObject, meshObject } from './scene';
+import { ModelScene, disposeObject, meshObject, renderRatio } from './scene';
 
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>();
@@ -201,5 +208,44 @@ describe('disposeObject', () => {
     expect(() => {
       disposeObject(mesh);
     }).not.toThrow();
+  });
+});
+
+describe('renderRatio', () => {
+  it('draws a model whose parts add up to a few pictures in full, at the ratio of the display up to 2', () => {
+    expect(renderRatio(1, 3 * 800 * 512)).toBe(1);
+    expect(renderRatio(3, 10 * 800 * 512)).toBe(2);
+    expect(renderRatio(0, 800 * 512)).toBe(1);
+  });
+
+  it('draws fewer pixels as the parts cover more, but never under a tenth', () => {
+    const some = renderRatio(1, 3000 * 800 * 512);
+    expect(some).toBeLessThan(0.3);
+    expect(renderRatio(1, 4000 * 800 * 512)).toBeLessThanOrEqual(some);
+    expect(renderRatio(1, 1e15)).toBe(0.1);
+  });
+});
+
+function stackedParts(count: number): Object3D {
+  const root = new Object3D();
+  const geometry = new BufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0]), 3)
+  );
+  const material = new MeshStandardMaterial();
+  for (let i = 0; i < count; i++) root.add(new Mesh(geometry, material));
+  return root;
+}
+
+describe('a model of many parts on top of each other', () => {
+  it('is drawn with fewer pixels, and one of a few parts in full', () => {
+    const many = make();
+    many.show(stackedParts(10_000));
+    const few = make();
+    few.show(stackedParts(3));
+    const ratios = FakeRenderer.made.map((drawn) => drawn.pixelRatio);
+    expect(ratios.at(-2)).toBeLessThan(0.4);
+    expect(ratios.at(-1)).toBe(1);
   });
 });
