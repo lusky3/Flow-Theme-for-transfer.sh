@@ -345,6 +345,33 @@ describe('the ratio of a picture that is still, and of one that moves', () => {
     expect(renderer().pixelRatio).toBe(still);
   });
 
+  it('keeps the ratio when the view is reset and the last drawing allows it, and lowers it when it does not', async () => {
+    FakeRenderer.cost = (ratio) => 100 * ratio ** 2;
+    const scene = make();
+    scene.show(model());
+    await settled();
+    const still = renderer().pixelRatio;
+    scene.zoomBy(0.8);
+    await settled();
+    expect(renderer().pixelRatio).toBe(still);
+    const before = renderer().ratios.length;
+    scene.reset();
+    // a drawing that took 400 ms at this ratio may be repeated: no step down to a soft picture
+    expect(renderer().ratios.slice(before)).toEqual([]);
+    await settled();
+    expect(renderer().pixelRatio).toBe(still);
+    // a drawing that took too long to repeat at this ratio is drawn smaller, as for any gesture
+    FakeRenderer.cost = (ratio) => 1000 * ratio ** 2;
+    scene.zoomBy(1.2);
+    await settled();
+    const slow = renderer().pixelRatio;
+    FakeRenderer.cost = (ratio) => 6000 * ratio ** 2;
+    scene.rotateBy(0.2, 0);
+    await settled();
+    scene.reset();
+    expect(renderer().pixelRatio).toBeLessThanOrEqual(slow);
+  });
+
   it('does not lower the ratio to move a model that is cheap to draw', async () => {
     FakeRenderer.cost = () => 2;
     const scene = make();

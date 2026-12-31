@@ -282,12 +282,12 @@ export class ModelScene {
    * slow, and it stays as it is until the gesture is over, so the picture does not change size under
    * the hand. Then the picture is made sharp again (see `settle`).
    */
-  private moved(): void {
+  private moved(reset = false): void {
     this.place();
     this.cancelSteps();
     if (!this.moving) {
       this.moving = true;
-      this.setRatio(this.movingRatio());
+      this.setRatio(reset ? this.resetRatio() : this.movingRatio());
     }
     clearTimeout(this.idleTimer);
     // while drawing is slow the next turn arrives late, so the wait grows with the time of a drawing
@@ -334,6 +334,17 @@ export class ModelScene {
       ratio = Math.min(ratio, ratioWithin(this.cost, this.cost.fixed + MOVING_BUDGET_MS));
     }
     return Math.max(LEAST_RATIO, ratio);
+  }
+
+  /**
+   * The ratio to draw the home view at. A reset is one drawing, not a gesture that has to keep up
+   * with a hand, so it may take what a picture that stands still may take: the ratio is kept when
+   * the last measured drawing allows it, and the picture does not go soft and sharpen again.
+   */
+  private resetRatio(): number {
+    if (!this.cost) return this.movingRatio();
+    const allowed = ratioWithin(this.cost, STILL_BUDGET_MS);
+    return Math.max(LEAST_RATIO, Math.min(this.ratio, this.estimatedRatio(), allowed));
   }
 
   /**
@@ -481,7 +492,7 @@ export class ModelScene {
 
   reset(): void {
     this.view = homeView(this.fit);
-    this.moved();
+    this.moved(true);
   }
 
   private resize(): void {
