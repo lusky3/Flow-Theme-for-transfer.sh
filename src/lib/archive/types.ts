@@ -49,6 +49,9 @@ export class ArchiveFormatError extends Error {}
 /** A limit was reached before anything useful could be listed. */
 export class ArchiveLimitError extends Error {}
 
+/** The connection failed while the file was being read: not a fault of the file. */
+export class NetworkError extends Error {}
+
 /** The server answered with a status that is not a success. */
 export class HttpStatusError extends Error {
   constructor(readonly status: number) {

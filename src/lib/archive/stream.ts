@@ -3,6 +3,7 @@ import { isTarHeader, listTar } from './tar';
 import {
   ArchiveFormatError,
   HttpStatusError,
+  NetworkError,
   dateFromUnix,
   type ArchiveLimits,
   type ArchiveListing,
@@ -31,13 +32,20 @@ export function parseGzipHeader(bytes: Uint8Array): GzipHeader | null {
   return { name: name === '' ? null : name, mtime };
 }
 
+/** Reads from the network stream: a failure is the connection's, whatever kind of error the browser throws. */
+function readNetwork(source: ReadableStreamDefaultReader<Uint8Array>) {
+  return source.read().catch((error: unknown) => {
+    throw new NetworkError('the connection was lost', { cause: error });
+  });
+}
+
 /** The same stream, after its first two bytes were looked at. */
 async function sniff(raw: ReadableStream<Uint8Array>) {
   const source = raw.getReader();
   const first: Uint8Array[] = [];
   let length = 0;
   while (length < 2) {
-    const { value, done } = await source.read();
+    const { value, done } = await readNetwork(source);
     if (done) break;
     first.push(value);
     length += value.length;
@@ -53,7 +61,7 @@ async function sniff(raw: ReadableStream<Uint8Array>) {
       if (length > 0) controller.enqueue(head);
     },
     async pull(controller) {
-      const { value, done } = await source.read();
+      const { value, done } = await readNetwork(source);
       if (done) controller.close();
       else controller.enqueue(value);
     },
@@ -104,9 +112,15 @@ function gzipListing(header: GzipHeader | null, filename: string): ArchiveListin
   };
 }
 
-/** Decompression fails with a TypeError on data that is not gzip; the request failing is something else. */
+/** Decompression fails with a TypeError on data that is not gzip; a failed read of the network stream is marked as such where it is read, and passes through. */
 function asFormatError(error: unknown): unknown {
-  if (error instanceof StreamLimitError || error instanceof HttpStatusError) return error;
+  if (
+    error instanceof StreamLimitError ||
+    error instanceof HttpStatusError ||
+    error instanceof NetworkError
+  ) {
+    return error;
+  }
   if (error instanceof TypeError || error instanceof ArchiveFormatError) {
     return new ArchiveFormatError('the data is damaged or is not a TAR or gzip archive.');
   }

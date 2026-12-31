@@ -3,7 +3,14 @@ import { END, base256, concat, header, padded, paxRecord } from '../../test/tarB
 import { ByteReader, StreamLimitError, streamOfBytes } from './reader';
 import { listStream, parseGzipHeader } from './stream';
 import { listTar } from './tar';
-import { DEFAULT_LIMITS, dateFromUnix, formatDate, type ArchiveLimits } from './types';
+import { gzip, tar } from '../../test/archives';
+import {
+  DEFAULT_LIMITS,
+  NetworkError,
+  dateFromUnix,
+  formatDate,
+  type ArchiveLimits,
+} from './types';
 import { listZip } from './zip';
 import { memorySource } from './rangeSource';
 
@@ -228,9 +235,60 @@ describe('streams', () => {
     await expect(new ByteReader(source, 10).cancel()).resolves.toBeUndefined();
   });
 
-  it('passes on a failure that is not about the data (the network)', async () => {
-    const failing = failingStream([Uint8Array.of(1, 2, 3)], new Error('network down'));
-    await expect(listStream(failing, 'a.tar', DEFAULT_LIMITS)).rejects.toThrow('network down');
+  it('tells a lost connection from damaged data, with a TypeError from the body read as the browser throws it', async () => {
+    const lost = () => new TypeError('network error');
+    const reasons = [/connection was lost/];
+    await expect(
+      listStream(failingStream([Uint8Array.of(1, 2, 3)], lost()), 'a.tar', DEFAULT_LIMITS)
+    ).rejects.toThrow(reasons[0]);
+    await expect(
+      listStream(failingStream([Uint8Array.of(0x1f)], lost()), 'a.tgz', DEFAULT_LIMITS)
+    ).rejects.toBeInstanceOf(NetworkError);
+    const gz = gzip('a.txt', 'hello', true);
+    await expect(
+      listStream(failingStream([gz.subarray(0, 12)], lost()), 'a.gz', DEFAULT_LIMITS)
+    ).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it('keeps the entries read before the connection was lost, and says so', async () => {
+    const lost = new TypeError('network error');
+    const bytes = concat(header({ name: 'a.txt', size: 2 }), padded('hi'), header({ name: 'b' }));
+    const plain = await listStream(
+      failingStream([bytes.subarray(0, 1024 + 512)], lost),
+      'a.tar',
+      DEFAULT_LIMITS
+    );
+    expect(plain.entries.map((e) => e.name)).toEqual(['a.txt', 'b']);
+    expect(plain.note).toMatch(/connection was lost/);
+    expect(plain.note).not.toMatch(/damaged/);
+    const files = Object.fromEntries(
+      Array.from({ length: 300 }, (_, i) => [`f${String(i).padStart(3, '0')}.txt`, `${i}`])
+    );
+    const packed = tar(files, Object.keys(files), { compress: true });
+    const cut = packed.subarray(0, packed.length - 40);
+    // the connection drops a moment after the last bytes arrived, as it does on a real network
+    let sent = false;
+    const slow = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (sent) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          controller.error(lost);
+        } else {
+          sent = true;
+          controller.enqueue(cut);
+        }
+      },
+    });
+    const gzipped = await listStream(slow, 'a.tgz', DEFAULT_LIMITS);
+    expect(gzipped.count).toBeGreaterThan(0);
+    expect(gzipped.note).toMatch(/connection was lost/);
+  });
+
+  it('still calls damaged gzip data damaged', async () => {
+    const junk = Uint8Array.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 9, 9, 9, 9, 9, 9, 9, 9, 9]);
+    await expect(listStream(streamOfBytes(junk), 'a.tgz', DEFAULT_LIMITS)).rejects.toThrow(
+      /damaged/
+    );
   });
 });
 

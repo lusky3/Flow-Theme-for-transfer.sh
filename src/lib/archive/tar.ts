@@ -1,6 +1,7 @@
 import { ByteReader, StreamLimitError } from './reader';
 import {
   ArchiveFormatError,
+  NetworkError,
   dateFromUnix,
   type ArchiveEntry,
   type ArchiveLimits,
@@ -236,6 +237,7 @@ async function step(
 }
 
 const TIME_NOTE = 'Reading took too long, so the list is incomplete.';
+const LOST_NOTE = 'The connection was lost, so the list is incomplete.';
 const LIMIT_NOTE = 'The archive is larger than the preview reads, so the list is incomplete.';
 
 /**
@@ -286,6 +288,7 @@ async function readNext(
 function recover(error: unknown, collector: Collector, signal?: AbortSignal): ArchiveListing {
   if (error instanceof StreamLimitError) return collector.listing(LIMIT_NOTE);
   if (signal?.aborted && collector.count > 0) return collector.listing(TIME_NOTE);
+  if (error instanceof NetworkError && collector.count > 0) return collector.listing(LOST_NOTE);
   if (error instanceof ArchiveFormatError || collector.count === 0) throw error;
   return collector.listing(STOPPED_EARLY);
 }
