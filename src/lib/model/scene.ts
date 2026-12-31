@@ -27,12 +27,14 @@ const TURN_PER_WIDTH = Math.PI * 2;
 
 /**
  * Pixels that one picture may ask of the graphics card, counting every part on top of every other.
- * Measured on a software renderer in Chromium, a pixel of a part costs about 95 nanoseconds, so this
- * is about two and a half seconds when the parts cover the picture many times over.
+ * Parts that lie over each other are slow to draw because each one paints the pixels it covers again,
+ * not because of how many there are: measured on a software renderer in Chromium, a part that covers
+ * the picture costs about as much as ten that are spread out. A pixel of a part costs about 90
+ * nanoseconds there, so this is under a second when the parts cover the picture many times over.
  */
-const FILL_BUDGET = 26_000_000;
+const FILL_BUDGET = 8_000_000;
 /** The picture is never drawn with fewer pixels than this fraction of its size, in each direction. */
-const LEAST_RATIO = 0.1;
+const LEAST_RATIO = 0.04;
 
 /**
  * How many pixels to draw for each pixel on screen: the ratio of the display (at most 2), lowered

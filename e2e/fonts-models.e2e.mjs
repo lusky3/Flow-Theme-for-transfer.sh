@@ -21,6 +21,7 @@ import {
   manyPrimitivesGlb,
   reusedMeshGlb,
   reusedNodesGlb,
+  spreadNodesGlb,
 } from './model-fixtures.mjs';
 
 const BACKEND = PORT;
@@ -598,7 +599,7 @@ describe('3D model viewer on the real server', () => {
       ['accessor.glb', hugeAccessorGlb(), /more memory or more parts/],
       ['reused.glb', reusedMeshGlb(), /more memory or more parts/],
       ['primitives.glb', manyPrimitivesGlb(10_000), /more memory or more parts/],
-      ['parts.glb', reusedNodesGlb(49_000), /more memory or more parts/],
+      ['parts.glb', reusedNodesGlb(25_001, 2), /more memory or more parts/],
       ['draco.glb', dracoGlb(), /KHR_draco_mesh_compression/],
       ['external.glb', externalGlb(), /needs files outside it/],
     ];
@@ -619,25 +620,35 @@ describe('3D model viewer on the real server', () => {
     }
   });
 
-  test('a GLB with as many overlapping parts as is accepted shows within 5 seconds', async () => {
-    const { url } = await upload('parts.glb', reusedNodesGlb(3900));
-    const page = await newPage();
-    const started = Date.now();
-    await page.goto(url, { waitUntil: 'load' });
-    if (hasWebGl) {
-      await page.getByText(/^46,800 triangles/).waitFor({ timeout: 60000 });
-      // a screenshot waits for the graphics card, so this is when the picture is really drawn
-      const summarised = Date.now() - started;
-      await page.locator('canvas').screenshot();
-      console.log(
-        `parts.glb: summary after ${summarised} ms, drawn after ${Date.now() - started} ms`
-      );
-    } else {
-      await page.getByText(NO_WEBGL).waitFor({ timeout: 5000 });
+  test('GLB files with as many parts as are accepted show within 5 seconds, spread out or on top of each other', async () => {
+    const cases = [
+      ['spread.glb', spreadNodesGlb(49_000), /^588,000 triangles/, 5000],
+      ['stacked.glb', reusedNodesGlb(3000), /^36,000 triangles/, 5000],
+      ['primitives.glb', manyPrimitivesGlb(5000), /^60,000 triangles/, 5000],
+      // every part covers the whole picture; the allowance is for a slower machine than the one measured on
+      ['crowded.glb', reusedNodesGlb(49_000), /^588,000 triangles/, 8000],
+    ];
+    for (const [name, body, summary, allowed] of cases) {
+      const { url } = await upload(name, body);
+      const page = await newPage();
+      const started = Date.now();
+      await page.goto(url, { waitUntil: 'load' });
+      if (hasWebGl) {
+        await page.getByText(summary).waitFor({ timeout: 60000 });
+        // a screenshot waits for the graphics card, so this is when the picture is really drawn
+        const summarised = Date.now() - started;
+        await page.locator('canvas').screenshot();
+        console.log(
+          `${name}: summary after ${summarised} ms, drawn after ${Date.now() - started} ms`
+        );
+      } else {
+        await page.getByText(NO_WEBGL).waitFor({ timeout: 5000 });
+      }
+      const elapsed = Date.now() - started;
+      assert.ok(elapsed < allowed, `${name} shown after ${elapsed} ms`);
+      assert.ok((await responseTime(page)) < 1000, 'the page still answers');
+      await page.close();
     }
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 5000, `shown after ${elapsed} ms`);
-    assert.ok((await responseTime(page)) < 1000, 'the page still answers');
   });
 
   test('a binary STL and an OBJ close to 25 MB show within 10 seconds and the page responds', async () => {

@@ -214,15 +214,15 @@ describe('disposeObject', () => {
 describe('renderRatio', () => {
   it('draws a model whose parts add up to a few pictures in full, at the ratio of the display up to 2', () => {
     expect(renderRatio(1, 3 * 800 * 512)).toBe(1);
-    expect(renderRatio(3, 10 * 800 * 512)).toBe(2);
+    expect(renderRatio(3, 3 * 800 * 512)).toBe(2);
     expect(renderRatio(0, 800 * 512)).toBe(1);
   });
 
-  it('draws fewer pixels as the parts cover more, but never under a tenth', () => {
+  it('draws fewer pixels as the parts cover more, but never under a twenty-fifth', () => {
     const some = renderRatio(1, 3000 * 800 * 512);
     expect(some).toBeLessThan(0.3);
     expect(renderRatio(1, 4000 * 800 * 512)).toBeLessThanOrEqual(some);
-    expect(renderRatio(1, 1e15)).toBe(0.1);
+    expect(renderRatio(1, 1e15)).toBe(0.04);
   });
 });
 

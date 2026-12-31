@@ -223,12 +223,29 @@ export function manyPrimitivesGlb(count) {
   return glb(model, meshParts(cubeTriangles(2)));
 }
 
-/** A GLB of `count` nodes that reuse one mesh, all in the same place, so every part covers the picture. */
-export function reusedNodesGlb(count) {
+/** A GLB of `count` nodes that reuse one mesh of `primitives` primitives, all in the same place, so every part covers the picture. */
+export function reusedNodesGlb(count, primitives = 1) {
   const model = readJson(cubeGlb());
+  model.meshes = [
+    { primitives: Array.from({ length: primitives }, () => ({ attributes: { POSITION: 0 } })) },
+  ];
   model.nodes = [
     { children: Array.from({ length: count }, (_, i) => i + 1) },
     ...Array.from({ length: count }, () => ({ mesh: 0 })),
+  ];
+  return glb(model, meshParts(cubeTriangles(2)));
+}
+
+/** A GLB of `count` nodes that reuse one mesh, set out on a flat grid, so that each part covers little of the picture. */
+export function spreadNodesGlb(count) {
+  const model = readJson(cubeGlb());
+  const side = Math.ceil(Math.sqrt(count));
+  model.nodes = [
+    { children: Array.from({ length: count }, (_, i) => i + 1) },
+    ...Array.from({ length: count }, (_, i) => ({
+      mesh: 0,
+      translation: [(i % side) * 3, Math.floor(i / side) * 3, 0],
+    })),
   ];
   return glb(model, meshParts(cubeTriangles(2)));
 }

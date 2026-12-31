@@ -19,9 +19,13 @@ export const GLB_LIMITS = {
   /** Pixels of all embedded pictures together. */
   pixels: 64 * 1024 * 1024,
   /** Primitives of one mesh. Each is drawn on its own, so each costs a draw call however few triangles it has. */
-  primitives: 4_000,
-  /** Parts drawn in the whole scene: the primitives of every mesh, counted once for every reuse of the mesh. */
-  parts: 4_000,
+  primitives: 5_000,
+  /**
+   * Parts drawn in the whole scene: the primitives of every mesh, counted once for every reuse of the
+   * mesh. Measured in Chromium on a software renderer, a scene of this many parts that all lie over
+   * each other shows within 5 seconds, and one that is spread out within 3.
+   */
+  parts: 50_000,
   /** Nodes that are visited from the scene, counting a node once for every way to reach it. */
   visits: 200_000,
 } as const;
