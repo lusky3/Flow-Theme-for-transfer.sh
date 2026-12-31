@@ -44,7 +44,11 @@ describe('PackageCollector', () => {
     found.addBundle({
       'w.js': { type: 'chunk', modules: { [`${ROOT}/../node_modules/pako/index.js`]: {} } },
     });
-    expect([...found.found.keys()].sort()).toEqual(['@fontsource-variable/inter', 'pako', 'react']);
+    expect([...found.found.keys()].toSorted()).toEqual([
+      '@fontsource-variable/inter',
+      'pako',
+      'react',
+    ]);
   });
 });
 

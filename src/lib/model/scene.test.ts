@@ -276,6 +276,8 @@ describe('drawCost and ratioWithin', () => {
   });
 });
 
+const settled = () => vi.advanceTimersByTimeAsync(5000);
+
 describe('the ratio of a picture that is still, and of one that moves', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -287,8 +289,6 @@ describe('the ratio of a picture that is still, and of one that moves', () => {
     vi.restoreAllMocks();
     Reflect.deleteProperty(globalThis, 'devicePixelRatio');
   });
-  const settled = () => vi.advanceTimersByTimeAsync(5000);
-
   it('draws a model that is cheap to draw at the full ratio of the display, in steps, and no larger', async () => {
     FakeRenderer.cost = (ratio) => 20 * ratio ** 2;
     make().show(model());
