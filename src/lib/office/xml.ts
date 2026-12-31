@@ -75,6 +75,18 @@ export function hasDoctype(bytes: Uint8Array): boolean {
   return /<\0?!\0?d\0?o\0?c\0?t\0?y\0?p\0?e/i.test(new TextDecoder('latin1').decode(bytes));
 }
 
+/** The token that one match of `TOKEN` stands for, or null for a comment or an instruction. */
+function tokenOf(match: RegExpExecArray): XmlToken | null {
+  if (match[2]) throw new OfficeError('doctype');
+  if (match[4] === undefined) {
+    const text = match[7] === undefined ? match[1] : decodeEntities(match[7]);
+    return text === undefined ? null : { type: 'text', text };
+  }
+  const name = localName(match[4]);
+  if (match[3] === '/') return { type: 'close', name };
+  return { type: 'open', name, attrs: attributesOf(match[5]), empty: match[6] === '/' };
+}
+
 /**
  * Reads XML as a series of tokens. It builds no tree and knows nothing about entities, DTDs or
  * namespaces: a document type declaration is refused, and names are given without their prefix.
@@ -85,14 +97,10 @@ export function* tokens(xml: string, from = 0): Generator<XmlToken> {
   while (TOKEN.lastIndex < xml.length) {
     const match = TOKEN.exec(xml);
     if (!match) throw new OfficeError('damaged', 'XML cannot be read');
-    if (match[2]) throw new OfficeError('doctype');
-    if (match[4] !== undefined) {
-      const name = localName(match[4]);
-      if (match[3] === '/') yield { type: 'close', name };
-      else yield { type: 'open', name, attrs: attributesOf(match[5]), empty: match[6] === '/' };
-      if (match[3] !== '/' && match[6] === '/') yield { type: 'close', name };
-    } else if (match[7] !== undefined) yield { type: 'text', text: decodeEntities(match[7]) };
-    else if (match[1] !== undefined) yield { type: 'text', text: match[1] };
+    const token = tokenOf(match);
+    if (token) yield token;
+    // an element that closes itself is an opening tag and a closing tag
+    if (token?.type === 'open' && token.empty) yield { type: 'close', name: token.name };
   }
 }
 

@@ -30,11 +30,8 @@ function safeLength(text: string, keep: number): number {
 }
 
 /** The closing tags for the elements that are still open, innermost first. */
-function closers(open: readonly string[]): string {
-  let tags = '';
-  for (let i = open.length - 1; i >= 0; i--) tags += `</${open[i]}>`;
-  return tags;
-}
+const closers = (open: readonly string[]): string =>
+  open.reduceRight((tags, name) => `${tags}</${name}>`, '');
 
 /** Keeps track of the elements that are open after a tag. */
 function track(open: string[], tag: RegExpMatchArray): void {

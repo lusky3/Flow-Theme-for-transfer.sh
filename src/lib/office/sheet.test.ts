@@ -81,6 +81,24 @@ describe('the cells of a sheet', () => {
     expect(sheets[0].rows[0]).toEqual(['base', 'a\rb']);
   });
 
+  it('reads empty items, items that close themselves and prefixed names of shared strings', async () => {
+    const { sheets } = await read(
+      [
+        {
+          name: 'S',
+          xml: '<sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c><c t="s"><v>2</v></c><c t="s"><v>3</v></c></row></sheetData>',
+        },
+      ],
+      {
+        files: {
+          'xl/sharedStrings.xml':
+            '<x:sst><x:si/><x:si ><x:t>a &amp; b</x:t></x:si><x:si><x:r><x:t>r</x:t></x:r><x:r><x:t> 1</x:t></x:r></x:si><x:si /></x:sst>',
+        },
+      }
+    );
+    expect(sheets[0].rows[0]).toEqual(['', 'a & b', 'r 1']);
+  });
+
   it('numbers cells and rows that carry no reference one after the other', async () => {
     const xml =
       '<sheetData><row><c><v>1</v></c><c><v>2</v></c></row><row><c><v>3</v></c></row></sheetData>';

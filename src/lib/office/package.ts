@@ -83,18 +83,6 @@ export async function openPackage(
   return parts;
 }
 
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-
-function crc32(data: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (const byte of data) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
 /** One header of a stored file: a local one, or, with `offset`, its record in the central directory. */
 function header(name: Uint8Array, data: Uint8Array, offset: number | null): Uint8Array {
   const central = offset !== null;
@@ -105,7 +93,6 @@ function header(name: Uint8Array, data: Uint8Array, offset: number | null): Uint
   if (central) view.setUint16(4, 20, true);
   view.setUint16(4 + at, 20, true);
   view.setUint16(6 + at, 0x800, true);
-  view.setUint32(14 + at, crc32(data), true);
   view.setUint32(18 + at, data.length, true);
   view.setUint32(22 + at, data.length, true);
   view.setUint16(26 + at, name.length, true);
@@ -127,7 +114,8 @@ function endRecord(count: number, size: number, offset: number): Uint8Array {
 }
 
 /**
- * A new ZIP of the files that were checked, stored without packing. The reader that follows
+ * A new ZIP of the files that were checked, stored without packing (and without checksums,
+ * which the reader that follows does not ask for). The reader that follows
  * is given this one, not the original, so that it cannot see a file or a directory that the check
  * did not (a ZIP can be read in more than one way).
  */

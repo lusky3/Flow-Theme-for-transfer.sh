@@ -231,7 +231,7 @@ function officeLicenses(): string {
     return `${name} ${info.version} (${info.license})\n${'='.repeat(60)}\n${licenseText(dir)}\n`;
   });
   return [
-    'Licences of the code in the Word and Excel viewers: mammoth 1.13.1 and what it contains.',
+    'Licences of the code in the Word viewer: mammoth and what it contains.',
     'JSZip is dual licensed (MIT or GPL-3.0-or-later) and is used under the MIT licence.',
     '',
     ...parts,

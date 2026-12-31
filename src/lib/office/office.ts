@@ -36,29 +36,21 @@ export class OfficeError extends Error {
 
 export type OfficeFormat = 'word' | 'sheet';
 
+const REASONS = new Map<OfficeFailure, string>([
+  ['password', 'the file is protected with a password.'],
+  ['macros', 'the file can hold macros, which are never opened here.'],
+  ['doctype', 'the file has a document type declaration, which is refused.'],
+  ['too-large', 'the file unpacks to more data than is shown here.'],
+  ['timeout', 'showing this file took too long.'],
+  ['unsupported', 'this browser cannot show this kind of file.'],
+  ['unavailable', 'the file viewer could not be loaded.'],
+]);
+
 /** What to tell a visitor who cannot see the file, as the end of "Preview not available: ...". */
 export function officeReason(code: OfficeFailure, format: OfficeFormat): string {
   const name = format === 'word' ? 'a Word (.docx)' : 'an Excel (.xlsx)';
-  switch (code) {
-    case 'password':
-      return 'the file is protected with a password.';
-    case 'macros':
-      return 'the file can hold macros, which are never opened here.';
-    case 'wrong-type':
-      return `the file is not ${name} document.`;
-    case 'doctype':
-      return 'the file has a document type declaration, which is refused.';
-    case 'too-large':
-      return 'the file unpacks to more data than is shown here.';
-    case 'timeout':
-      return 'showing this file took too long.';
-    case 'unsupported':
-      return 'this browser cannot show this kind of file.';
-    case 'unavailable':
-      return 'the file viewer could not be loaded.';
-    default:
-      return `the file is damaged or is not ${name} document.`;
-  }
+  if (code === 'wrong-type') return `the file is not ${name} document.`;
+  return REASONS.get(code) ?? `the file is damaged or is not ${name} document.`;
 }
 
 /** The first bytes of an old-style Office file, which is also how a password protected one starts. */
@@ -66,7 +58,7 @@ const CFB_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 
 /** True when the file is a compound file: a password protected Office file, or a `.doc` or `.xls`. */
 export function isCompoundFile(bytes: Uint8Array): boolean {
-  return CFB_MAGIC.every((byte, i) => bytes[i] === byte);
+  return CFB_MAGIC.every((byte, i) => bytes.at(i) === byte);
 }
 
 /** The reason a failure carries, or `damaged` for an error of any other kind. */

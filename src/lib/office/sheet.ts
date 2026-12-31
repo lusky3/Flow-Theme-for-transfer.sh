@@ -1,6 +1,6 @@
 import { builtinDateKind, dateKindOfFormat, formatSerial, type DateKind } from './dates';
 import { MAX_SHEETS, MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from './office';
-import { decodeEscapes, tokens, xmlText, type XmlToken } from './xml';
+import { decodeEntities, decodeEscapes, tokens, xmlText, type XmlToken } from './xml';
 
 export interface SheetData {
   readonly name: string;
@@ -45,51 +45,54 @@ function partText(parts: Parts, name: string): string | null {
   return data ? xmlText(data) : null;
 }
 
-/** Text of the `<t>` elements of a string item, leaving out the phonetic guides. */
-function* texts(stream: Iterable<XmlToken>, itemName: string): Generator<string> {
-  let item = '';
-  let depth = 0;
-  let phonetic = 0;
-  let inText = false;
-  for (const token of stream) {
-    if (token.type === 'open') {
-      if (token.name === itemName && depth++ === 0) item = '';
-      else if (token.name === 'rPh') phonetic++;
-      else if (token.name === 't' && depth > 0 && phonetic === 0) inText = true;
-    } else if (token.type === 'close') {
-      if (token.name === 't') inText = false;
-      else if (token.name === 'rPh') phonetic--;
-      else if (token.name === itemName && --depth === 0) yield decodeEscapes(item);
-    } else if (inText) item += token.text;
-  }
+const ITEM = /<(?:\w+:)?si(?:\s[^>/]*)?>([\s\S]*?)<\/(?:\w+:)?si>|<(?:\w+:)?si\s*\/>/g;
+const PHONETIC = /<(?:\w+:)?rPh\b[\s\S]*?<\/(?:\w+:)?rPh>/g;
+const TEXT = /<(?:\w+:)?t(?:\s[^>/]*)?>([\s\S]*?)<\/(?:\w+:)?t>/g;
+
+/** The text of one string item: its `<t>` elements, leaving out the phonetic guides. */
+function itemText(item: string): string {
+  let text = '';
+  for (const part of item.replaceAll(PHONETIC, '').matchAll(TEXT)) text += decodeEntities(part[1]);
+  return decodeEscapes(text);
 }
 
 function readStrings(parts: Parts, path: string): string[] {
   const xml = partText(parts, path);
-  return xml ? [...texts(tokens(xml), 'si')] : [];
+  return xml ? Array.from(xml.matchAll(ITEM), (item) => itemText(item[1] ?? '')) : [];
+}
+
+/** The custom number formats of the styles part, by number, as the kind of date each shows. */
+function readNumberFormats(xml: string): Map<number, DateKind | null> {
+  const formats = new Map<number, DateKind | null>();
+  for (const token of tokens(xml)) {
+    if (token.type === 'open' && token.name === 'numFmt') {
+      const code = token.attrs.get('formatCode') ?? '';
+      formats.set(Number(token.attrs.get('numFmtId')), dateKindOfFormat(code));
+    }
+  }
+  return formats;
+}
+
+/** The number format of each cell format, in the order of the `cellXfs` list. */
+function readFormatIds(xml: string): number[] {
+  const ids: number[] = [];
+  let inList = false;
+  for (const token of tokens(xml)) {
+    if (token.type === 'text') continue;
+    if (token.name === 'cellXfs') inList = token.type === 'open';
+    else if (inList && token.type === 'open' && token.name === 'xf') {
+      ids.push(Number(token.attrs.get('numFmtId')));
+    }
+  }
+  return ids;
 }
 
 /** The kind of date each cell format shows, in the order of the `cellXfs` list. */
 function readDateKinds(parts: Parts): (DateKind | null)[] {
   const xml = partText(parts, 'xl/styles.xml');
   if (!xml) return [];
-  const custom = new Map<number, DateKind | null>();
-  const kinds: (DateKind | null)[] = [];
-  let inXfs = false;
-  for (const token of tokens(xml)) {
-    if (token.type === 'open' && token.name === 'numFmt') {
-      custom.set(
-        Number(token.attrs.get('numFmtId')),
-        dateKindOfFormat(token.attrs.get('formatCode') ?? '')
-      );
-    } else if (token.type === 'open' && token.name === 'cellXfs') inXfs = true;
-    else if (token.type === 'close' && token.name === 'cellXfs') inXfs = false;
-    else if (token.type === 'open' && token.name === 'xf' && inXfs) {
-      const id = Number(token.attrs.get('numFmtId'));
-      kinds.push(custom.get(id) ?? builtinDateKind(id));
-    }
-  }
-  return kinds;
+  const custom = readNumberFormats(xml);
+  return readFormatIds(xml).map((id) => custom.get(id) ?? builtinDateKind(id));
 }
 
 interface SheetRef {
@@ -128,17 +131,30 @@ interface Relationships {
   readonly strings: string;
 }
 
+/** The path of the part a relationship points at inside the package, or null for a remote or empty target. */
+function localTarget(attrs: ReadonlyMap<string, string>): string | null {
+  const target = attrs.get('Target') ?? '';
+  return attrs.get('TargetMode') === 'External' || !target ? null : resolveTarget(target);
+}
+
+/** The part a relationship points at, with the kind of part it is: a sheet or the shared strings. */
+function relationshipOf(attrs: ReadonlyMap<string, string>) {
+  const path = localTarget(attrs);
+  const type = attrs.get('Type') ?? '';
+  if (path && type.endsWith('/worksheet'))
+    return { kind: 'sheet', id: attrs.get('Id') ?? '', path };
+  return path && type.endsWith('/sharedStrings') ? { kind: 'strings', id: '', path } : null;
+}
+
 /** Where the sheets and the shared strings are, from the relationships of the workbook. Remote targets are ignored. */
 function readRelationships(xml: string | null): Relationships {
   const sheets = new Map<string, string>();
   let strings = 'xl/sharedStrings.xml';
   for (const token of xml ? tokens(xml) : []) {
-    if (token.type !== 'open' || token.name !== 'Relationship') continue;
-    const target = token.attrs.get('Target') ?? '';
-    const type = token.attrs.get('Type') ?? '';
-    if (token.attrs.get('TargetMode') === 'External' || !target) continue;
-    if (type.endsWith('/worksheet')) sheets.set(token.attrs.get('Id') ?? '', resolveTarget(target));
-    else if (type.endsWith('/sharedStrings')) strings = resolveTarget(target);
+    const found =
+      token.type === 'open' && token.name === 'Relationship' ? relationshipOf(token.attrs) : null;
+    if (found?.kind === 'sheet') sheets.set(found.id, found.path);
+    else if (found) strings = found.path;
   }
   return { sheets, strings };
 }
@@ -158,28 +174,23 @@ interface Cell {
   inline: string;
 }
 
+/** Cell types whose text is the stored value as it is. */
+const STORED_TEXT = new Set(['str', 'e', 'd']);
+
+/** The text of a number: a date or time when its format is one, or the number as Excel shows it. */
+function numberText(cell: Cell, context: Context): string {
+  const kind = context.dateKinds.at(cell.style) ?? null;
+  const isNumber = NUMBER.test(cell.value.trim());
+  const date = kind && isNumber ? formatSerial(Number(cell.value), kind, context.is1904) : null;
+  return date ?? plainNumber(cell.value);
+}
+
 /** The text a finished cell shows. */
 function cellText(cell: Cell, context: Context): string {
-  switch (cell.type) {
-    case 's':
-      return context.strings[Number.parseInt(cell.value, 10)] ?? '';
-    case 'inlineStr':
-      return decodeEscapes(cell.inline);
-    case 'b':
-      return cell.value.trim() === '1' ? 'TRUE' : 'FALSE';
-    case 'str':
-    case 'e':
-    case 'd':
-      return decodeEscapes(cell.value);
-    default: {
-      const kind = context.dateKinds[cell.style] ?? null;
-      const date =
-        kind && NUMBER.test(cell.value.trim())
-          ? formatSerial(Number(cell.value), kind, context.is1904)
-          : null;
-      return date ?? plainNumber(cell.value);
-    }
-  }
+  if (cell.type === 's') return context.strings.at(Number.parseInt(cell.value, 10)) ?? '';
+  if (cell.type === 'inlineStr') return decodeEscapes(cell.inline);
+  if (cell.type === 'b') return cell.value.trim() === '1' ? 'TRUE' : 'FALSE';
+  return STORED_TEXT.has(cell.type) ? decodeEscapes(cell.value) : numberText(cell, context);
 }
 
 /** Reads the cells of one sheet as far as the limits allow, and counts the rest. */
@@ -205,12 +216,25 @@ class SheetReader {
 
   private open(token: Extract<XmlToken, { type: 'open' }>): void {
     const { name, attrs } = token;
-    if (name === 'row') this.startRow(attrs.get('r'));
-    else if (name === 'c') this.startCell(attrs);
-    else if (name === 'v' && this.cell) this.field = 'v';
-    else if (name === 'is') this.inInline = true;
+    switch (name) {
+      case 'row':
+        return this.startRow(attrs.get('r'));
+      case 'c':
+        return this.startCell(attrs);
+      case 'dimension':
+        return this.dimension(attrs.get('ref') ?? '');
+      case 'is':
+        this.inInline = true;
+        return;
+      default:
+        this.startField(name);
+    }
+  }
+
+  /** `v` holds the value of a cell, and `t` inside `is` the text of an inline string. */
+  private startField(name: string): void {
+    if (name === 'v' && this.cell) this.field = 'v';
     else if (name === 't' && this.inInline) this.field = 't';
-    else if (name === 'dimension') this.dimension(attrs.get('ref') ?? '');
   }
 
   private dimension(ref: string): void {
@@ -252,8 +276,8 @@ class SheetReader {
     if (this.column >= MAX_SHEET_COLUMNS) return;
     const text = cellText(cell, this.context);
     if (text === '') return;
-    while (this.row.length < this.column) this.row.push('');
-    this.row[this.column] = text;
+    while (this.row.length <= this.column) this.row.push('');
+    this.row.splice(this.column, 1, text);
   }
 
   private endRow(): void {
@@ -267,26 +291,33 @@ function countRows(xml: string): number {
   return xml.match(/<(?:\w+:)?row[\s>/]/g)?.length ?? 0;
 }
 
-/** The merged ranges after the cell data, as `[firstColumn, firstRow, lastColumn, lastRow]` from 0. */
+/** A merged range as `[firstColumn, firstRow, lastColumn, lastRow]`, from 0. */
+function rangeOf(ref: string): number[] {
+  const [from = '', to = from] = ref.split(':');
+  return [columnOf(from), rowOf(from) - 1, columnOf(to), rowOf(to) - 1];
+}
+
+/** The merged ranges after the cell data. */
 function mergedRanges(xml: string): number[][] {
   const start = xml.indexOf('mergeCells');
   const ranges: number[][] = [];
   if (start === -1) return ranges;
   for (const token of tokens(xml, xml.lastIndexOf('<', start))) {
     if (token.type === 'close' && token.name === 'mergeCells') break;
-    if (token.type !== 'open' || token.name !== 'mergeCell') continue;
-    const [from = '', to = from] = (token.attrs.get('ref') ?? '').split(':');
-    ranges.push([columnOf(from), rowOf(from) - 1, columnOf(to), rowOf(to) - 1]);
+    if (token.type === 'open' && token.name === 'mergeCell') {
+      ranges.push(rangeOf(token.attrs.get('ref') ?? ''));
+    }
   }
   return ranges;
 }
 
 /** Empties the cells a merged range covers except its first, as the sheet shows them. */
-function clearMerged(rows: string[][], ranges: readonly number[][]): void {
+function clearMerged(rows: readonly string[][], ranges: readonly number[][]): void {
   for (const [column, row, lastColumn, lastRow] of ranges) {
     for (let r = Math.max(0, row); r <= Math.min(lastRow, rows.length - 1); r++) {
-      for (let c = Math.max(0, column); c <= Math.min(lastColumn, rows[r].length - 1); c++) {
-        if (r !== row || c !== column) rows[r][c] = '';
+      const cells = rows.at(r) ?? [];
+      for (let c = Math.max(0, column); c <= Math.min(lastColumn, cells.length - 1); c++) {
+        if (r !== row || c !== column) cells.splice(c, 1, '');
       }
     }
   }
@@ -301,7 +332,7 @@ export function readSheet(xml: string, name: string, context: Context): SheetDat
   }
   const rows = reader.rows.slice(0, MAX_SHEET_ROWS);
   clearMerged(rows, mergedRanges(xml));
-  while (rows.length > 0 && rows[rows.length - 1].every((cell) => cell === '')) rows.pop();
+  while (rows.at(-1)?.every((cell) => cell === '')) rows.pop();
   const totalRows = reader.full
     ? Math.max(countRows(xml), reader.lastRow)
     : Math.max(rows.length, reader.lastRow);
