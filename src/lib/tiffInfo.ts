@@ -21,6 +21,8 @@ export interface TiffInfo {
 }
 
 const MAX_CHUNKS = 1_000_000;
+/** The most pixels of one tile, unless the picture itself is larger: a tile is unpacked whole. */
+const MAX_TILE_PIXELS = 4096 * 4096;
 const SIZES = new Map([
   [1, 1],
   [3, 2],
@@ -131,6 +133,13 @@ function layoutProblem(info: TiffInfo): string | null {
     : 'an unknown colour model';
 }
 
+/** True when a tile is far larger than the picture, so that a tiny file would ask for a lot of memory. */
+function hasHugeTiles(info: TiffInfo): boolean {
+  // the sides of a tile are multiples of 16
+  const picture = (info.width + 15) * (info.height + 15);
+  return info.tileWidth * info.tileHeight > Math.max(MAX_TILE_PIXELS, picture);
+}
+
 /** What cannot be shown, in the words after "this kind of TIFF (", or null when it is a kind that is shown correctly. */
 export function unsupportedDetail(info: TiffInfo): string | null {
   if (!SHOWN_COMPRESSIONS.has(info.compression)) {
@@ -145,6 +154,7 @@ export function unsupportedDetail(info: TiffInfo): string | null {
   }
   const problem = layoutProblem(info);
   if (problem) return problem;
+  if (hasHugeTiles(info)) return 'very large tiles';
   const bits = info.bits[0] ?? 0;
   if (info.compression === 4 && (bits !== 1 || info.samples !== 1)) return 'CCITT on colour';
   if (info.compression === 7 && (bits !== 8 || info.samples === 4)) return 'this kind of JPEG';

@@ -1,4 +1,3 @@
-import './pakoGlobal';
 import { HeifLoadError } from '../lib/photo';
 import { decodePhoto, type Heif, type PhotoJob } from '../lib/photoCodec';
 

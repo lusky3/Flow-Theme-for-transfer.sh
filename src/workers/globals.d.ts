@@ -6,7 +6,13 @@ declare function libheif(options: {
   wasmBinary: ArrayBuffer;
 }): Promise<import('../lib/photoCodec').Heif>;
 
+/** The part of pako that is used. */
 declare module 'pako' {
-  const pako: { inflateRaw(data: Uint8Array): Uint8Array };
+  class Inflate {
+    constructor(options: { raw: boolean; chunkSize: number });
+    onData: (chunk: Uint8Array) => void;
+    push(data: Uint8Array, last: boolean): boolean;
+  }
+  const pako: { Inflate: typeof Inflate };
   export default pako;
 }

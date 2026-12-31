@@ -6,6 +6,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 import { PORT, launchBrowser, startServer } from './helpers.mjs';
 
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -41,8 +42,8 @@ async function upload(name, body) {
 }
 
 /** Opens a file and returns what is on the page: the picture's pixels, or the text of the card. */
-async function open(file) {
-  const url = await upload(file, readFileSync(`${dir}${file}`));
+async function open(file, body = readFileSync(`${dir}${file}`)) {
+  const url = await upload(file, body);
   await page.goto(url, { waitUntil: 'load' });
   const img = page.getByRole('img', { name: file });
   const card = page.getByText(/Preview not available: /);
@@ -82,6 +83,25 @@ async function assertShown(entry) {
   const largest = largestDifference(shown.pixels, expected, entry.alpha);
   // 16-bit and CMYK pictures are converted by rounding, so one step is allowed
   assert.ok(largest <= Math.max(entry.tolerance, 1), `${entry.file}: pixels differ by ${largest}`);
+}
+
+/** A little-endian TIFF of one strip or tile; `tags` are LONG values, and `data` and `size` are filled in. */
+function tiffOf(tags, body) {
+  const head = 8 + 2 + tags.length * 12 + 4;
+  const out = Buffer.alloc(head + body.length);
+  out.write('II');
+  out.writeUInt16LE(42, 2);
+  out.writeUInt32LE(8, 4);
+  out.writeUInt16LE(tags.length, 8);
+  tags.forEach(([tag, value], i) => {
+    const at = 10 + i * 12;
+    out.writeUInt16LE(tag, at);
+    out.writeUInt16LE(4, at + 2);
+    out.writeUInt32LE(1, at + 4);
+    out.writeUInt32LE({ data: head, size: body.length }[value] ?? value, at + 8);
+  });
+  body.copy(out, head);
+  return out;
 }
 
 const shownBy = (pattern) => manifest.shown.filter((entry) => pattern.test(entry.file));
@@ -144,5 +164,36 @@ describe('TIFF files in a real browser', () => {
       const shown = await open(file);
       assert.match(shown.card ?? '', /Preview not available: the file is damaged/, file);
     }
+  });
+
+  test('a tiny TIFF cannot make the page unpack hundreds of megabytes', async () => {
+    const grey = [
+      [256, 64],
+      [257, 64],
+      [258, 8],
+    ];
+    // 300 MB of white behind a strip of 4 KB: only the strip is unpacked, and it is shown
+    const bomb = tiffOf(
+      [...grey, [259, 8], [262, 1], [273, 'data'], [277, 1], [278, 64], [279, 'size']],
+      deflateSync(Buffer.alloc(300 * 1024 * 1024, 255))
+    );
+    const shown = await open('bomb.tif', bomb);
+    assert.equal(shown.card, undefined);
+    assert.ok(shown.pixels.every((value) => value === 255));
+    const tile = tiffOf(
+      [
+        ...grey,
+        [259, 5],
+        [262, 1],
+        [277, 1],
+        [322, 32000],
+        [323, 32000],
+        [324, 'data'],
+        [325, 'size'],
+      ],
+      Buffer.from([0x80, 0x40, 0x10, 0])
+    );
+    assert.match((await open('tile.tif', tile)).card ?? '', /very large tiles/);
+    assert.deepEqual(page.errors, []);
   });
 });

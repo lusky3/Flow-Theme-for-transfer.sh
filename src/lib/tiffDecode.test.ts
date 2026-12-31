@@ -2,10 +2,11 @@
 // gave for the same file (see e2e/photo-fixtures/make-tiffs.py). The browser runs the same files in
 // e2e/photos-tiff.e2e.mjs; this is the fast check of the same code.
 import { readFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import * as UTIF from 'utif2';
 import { checkComplete, readTiffInfo, unsupportedDetail } from './tiffInfo';
-import { readRows, toRgba } from './tiffPixels';
+import { inflateInto, jpegSize, readRows, toRgba } from './tiffPixels';
 
 const DIR = 'e2e/photo-fixtures/tiff/';
 interface Shown {
@@ -96,5 +97,75 @@ describe('TIFF files that are not promised', () => {
   it('is not a TIFF when the first directory is outside the file', () => {
     expect(readTiffInfo(Uint8Array.from([0x49, 0x49, 0x2a, 0, 0xff, 0xff, 0, 0]))).toBeNull();
     expect(readTiffInfo(new Uint8Array(4))).toBeNull();
+  });
+});
+
+/** The bytes of a fixture with the first value of one tag changed (little-endian files, SHORT or LONG values). */
+function withTag(name: string, tag: number, value: number): Uint8Array {
+  const bytes = load(name);
+  const view = new DataView(bytes.buffer);
+  const at = view.getUint32(4, true);
+  for (let i = 0; i < view.getUint16(at, true); i++) {
+    const entry = at + 2 + i * 12;
+    if (view.getUint16(entry, true) !== tag) continue;
+    if (view.getUint16(entry + 2, true) === 3) view.setUint16(entry + 8, value, true);
+    else view.setUint32(entry + 8, value, true);
+    return bytes;
+  }
+  throw new Error(`no tag ${tag}`);
+}
+
+describe('TIFF files that ask for too much, or hold too little', () => {
+  it('stops unpacking deflate data once the strip is full', () => {
+    const packed = deflateSync(new Uint8Array(200 * 1024 * 1024).fill(7));
+    const before = process.memoryUsage().arrayBuffers;
+    const target = new Uint8Array(1000);
+    inflateInto(target, packed, 1000);
+    expect(target.every((byte) => byte === 7)).toBe(true);
+    expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(20 * 1024 * 1024);
+  });
+
+  it('is damaged when deflate data ends early or is not deflate data', () => {
+    const target = new Uint8Array(1000);
+    const packed = deflateSync(new Uint8Array(500).fill(7));
+    expect(() => {
+      inflateInto(target, packed, 1000);
+    }).toThrow(/ends early/);
+    expect(() => {
+      inflateInto(target, new Uint8Array(50).fill(0xff), 1000);
+    }).toThrow(/deflate/);
+    // the last strip may hold fewer rows than the others
+    inflateInto(target, packed, 500);
+    expect(target[499]).toBe(7);
+    expect(target[500]).toBe(0);
+  });
+
+  it('refuses tiles far larger than the picture, and takes one of the usual sizes', () => {
+    const info = readTiffInfo(load('rgb8-tiles-lzw-le.tif')) as NonNullable<
+      ReturnType<typeof readTiffInfo>
+    >;
+    expect(unsupportedDetail({ ...info, tileWidth: 32_000, tileHeight: 32_000 })).toBe(
+      'very large tiles'
+    );
+    expect(unsupportedDetail({ ...info, tileWidth: 1024, tileHeight: 1024 })).toBeNull();
+    // one tile for a whole large scan
+    const scan = { ...info, width: 9000, height: 5500, tileWidth: 9008, tileHeight: 5504 };
+    expect(unsupportedDetail(scan)).toBeNull();
+  });
+
+  it('is damaged when a JPEG strip has another size than the TIFF says, before it is decoded', () => {
+    const name = 'rgb8s-strips-jpeg-le.tif';
+    const { width = 0 } = readTiffInfo(load(name)) ?? {};
+    expect(() => decode(withTag(name, 256, width - 8))).toThrow(/jpeg size/);
+    expect(() => decode(withTag(name, 278, 4))).toThrow(/not all in the file|jpeg size/);
+  });
+
+  it('reads the size of a JPEG from its headers', () => {
+    const frame = [0xff, 0xc0, 0, 17, 8, 0x01, 0x02, 0x03, 0x04, 3];
+    expect(jpegSize(Uint8Array.from([0xff, 0xd8, 0xff, 0xdb, 0, 3, 0, 0xff, ...frame]))).toEqual({
+      width: 0x0304,
+      height: 0x0102,
+    });
+    expect(jpegSize(Uint8Array.from([0xff, 0xd8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))).toBeNull();
   });
 });
