@@ -105,16 +105,24 @@ type Plan =
 
 const TOO_LARGE = 'this file has a download limit and is too large to list (over 25 MB).';
 
+/** A size the server sent, and a file that is not empty. */
+function isKnown(size: number | undefined): size is number {
+  return size !== undefined && Number.isFinite(size) && size > 0;
+}
+
+/** A file with a download limit is read whole, so only a small one. */
+function limitedPlan(size: number | undefined): Plan {
+  return isKnown(size) && size <= MAX_LIMITED_ARCHIVE_BYTES
+    ? { how: 'whole' }
+    : { how: 'card', reason: TOO_LARGE };
+}
+
 /** How to read the file, from what is known of it: in parts, in one GET, or not at all. */
 function plan(whole: boolean, url: string, family: Family | null, size: number | undefined): Plan {
   if (!family) return { how: 'card', reason: 'this is not a kind of archive that can be listed.' };
-  const known = size !== undefined && Number.isFinite(size) && size > 0;
   if (url.startsWith('blob:')) return { how: 'whole' };
-  if (whole)
-    return known && size <= MAX_LIMITED_ARCHIVE_BYTES
-      ? { how: 'whole' }
-      : { how: 'card', reason: TOO_LARGE };
-  return known
+  if (whole) return limitedPlan(size);
+  return isKnown(size)
     ? { how: 'parts', size }
     : { how: 'card', reason: 'the size of the file is not known.' };
 }

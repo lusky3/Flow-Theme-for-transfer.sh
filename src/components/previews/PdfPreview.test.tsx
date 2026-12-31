@@ -202,7 +202,7 @@ describe('PdfPreview', () => {
   it('shows the message in the page area, keeps the toolbar and lets the visitor go on', async () => {
     serve();
     openWith({ numPages: 3 });
-    const drawn = engine.renderPage.getMockImplementation() as (o: object) => Promise<object>;
+    const drawn = engine.renderPage.getMockImplementation() as typeof engine.renderPage;
     engine.renderPage.mockImplementation((o: { pageNumber: number }) =>
       o.pageNumber === 2 ? Promise.reject(new Error('canvas')) : drawn(o)
     );
@@ -305,9 +305,9 @@ describe('PdfPreview', () => {
   it('zooms in from a fit below half size, and zooming out there does nothing', async () => {
     serve();
     openWith({ numPages: 1 });
-    const drawn = engine.renderPage.getMockImplementation() as (o: object) => Promise<object>;
+    const drawn = engine.renderPage.getMockImplementation() as typeof engine.renderPage;
     engine.renderPage.mockImplementation((o: { zoom: number | null }) =>
-      drawn(o).then((page) => ({ ...page, scale: o.zoom ?? 0.34 }))
+      drawn(o).then((page: object) => ({ ...page, scale: o.zoom ?? 0.34 }))
     );
     render(<PdfPreview {...props} />);
     await screen.findByText('34%');
