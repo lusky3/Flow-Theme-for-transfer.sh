@@ -73,11 +73,15 @@ async function show(bytes: Uint8Array, signal: AbortSignal, owned: string[]): Pr
   const pages = header?.pages ?? 1;
   const own = URL.createObjectURL(new Blob([bytes as BlobPart], { type: kind.mime }));
   owned.push(own);
-  if (await browserShows(own)) return { status: 'ready', src: own, pages };
+  const shownByBrowser = await browserShows(own);
+  if (shownByBrowser && !signal.aborted) return { status: 'ready', src: own, pages };
   URL.revokeObjectURL(own);
+  // the viewer was closed while the browser was trying: nothing more is started
+  if (signal.aborted) return { status: 'working' };
   if (kind.format === 'other') return { status: 'failed', reason: failureReason('damaged') };
   try {
     const decoded = await decodeInWorker(kind.format, bytes, signal);
+    if (signal.aborted) return { status: 'working' };
     const src = URL.createObjectURL(decoded.blob);
     owned.push(src);
     return { status: 'ready', src, pages };

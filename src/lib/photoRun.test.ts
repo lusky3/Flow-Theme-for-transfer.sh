@@ -100,6 +100,15 @@ describe('decodeInWorker', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('does not start a worker when the viewer is already gone', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(decodeInWorker('heic', bytes, controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(FakeWorker.all).toHaveLength(0);
+  });
+
   it('uses the smaller limits on a phone', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     void decodeInWorker('heic', bytes, new AbortController().signal).catch(() => undefined);

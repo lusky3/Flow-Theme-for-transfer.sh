@@ -16,11 +16,16 @@ const revoked: string[] = [];
 let counter = 0;
 const created: Blob[] = [];
 
+/** When set, the browser's answer waits until the test calls it. */
+let held: Array<() => void> | null = null;
+
 class FakeImage extends EventTarget {
   set src(_value: string) {
-    queueMicrotask(() => {
+    const answer = () => {
       this.dispatchEvent(new Event(browserShows ? 'load' : 'error'));
-    });
+    };
+    if (held) held.push(answer);
+    else queueMicrotask(answer);
   }
 }
 
@@ -39,6 +44,7 @@ function serve(bytes: Uint8Array | { status: number }) {
 
 beforeEach(() => {
   browserShows = false;
+  held = null;
   revoked.length = 0;
   created.length = 0;
   counter = 0;
@@ -107,6 +113,38 @@ describe('PhotoPreview: the order of the attempts', () => {
     view.unmount();
     expect(revoked).toContain('blob:test/2');
     expect(signal?.aborted).toBe(true);
+  });
+
+  it('starts no worker when the viewer closes while the browser is trying', async () => {
+    held = [];
+    serve(fixture('plain.heic'));
+    const view = render(<PhotoPreview {...props} />);
+    await waitFor(() => {
+      expect(held).toHaveLength(1);
+    });
+    view.unmount();
+    held[0]();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(run.decodeInWorker).not.toHaveBeenCalled();
+    expect(new Set(revoked)).toEqual(new Set(['blob:test/1']));
+  });
+
+  it('makes no address for a picture that finished after the viewer closed', async () => {
+    let finish: (value: { blob: Blob; width: number; height: number }) => void = () => undefined;
+    run.decodeInWorker.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    serve(fixture('plain.heic'));
+    const view = render(<PhotoPreview {...props} />);
+    await waitFor(() => {
+      expect(run.decodeInWorker).toHaveBeenCalled();
+    });
+    view.unmount();
+    finish({ blob: new Blob(['x']), width: 1, height: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(created).toHaveLength(1);
   });
 
   it('says how many pages a TIFF has and shows the first', async () => {

@@ -31,6 +31,10 @@ export function decodeInWorker(
   signal: AbortSignal
 ): Promise<DecodedPhoto> {
   return new Promise<DecodedPhoto>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('stopped', 'AbortError'));
+      return;
+    }
     const phone = isPhone();
     let worker: Worker;
     try {
