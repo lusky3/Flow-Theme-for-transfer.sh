@@ -1,23 +1,26 @@
-import { Component, lazy, Suspense, type ReactNode } from 'react';
+import { Component, lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import type { PreviewKind } from '../../lib/preview';
 import { GenericPreview } from './GenericPreview';
 import { PreviewLoading } from './PreviewContainer';
 import { VIEWERS, viewerFor, type ViewerProps } from './registry';
 
-const ImageViewer = lazy(VIEWERS.image.load);
-const VideoViewer = lazy(VIEWERS.video.load);
-const AudioViewer = lazy(VIEWERS.audio.load);
-const CodeViewer = lazy(VIEWERS.code.load);
-const MarkdownViewer = lazy(VIEWERS.markdown.load);
-const TableViewer = lazy(VIEWERS.table.load);
-const NotebookViewer = lazy(VIEWERS.notebook.load);
-const PdfViewer = lazy(VIEWERS.pdf.load);
-const PhotoViewer = lazy(VIEWERS.photo.load);
-const WordViewer = lazy(VIEWERS.word.load);
-const SheetViewer = lazy(VIEWERS.sheet.load);
-const FontViewer = lazy(VIEWERS.font.load);
-const ModelViewer = lazy(VIEWERS.model.load);
-const ArchiveViewer = lazy(VIEWERS.archive.load);
+/** The viewers, each made once here so that none is created while rendering. Their code loads on demand. */
+const COMPONENTS: Record<keyof typeof VIEWERS, ComponentType<ViewerProps>> = {
+  image: lazy(VIEWERS.image.load),
+  video: lazy(VIEWERS.video.load),
+  audio: lazy(VIEWERS.audio.load),
+  code: lazy(VIEWERS.code.load),
+  markdown: lazy(VIEWERS.markdown.load),
+  table: lazy(VIEWERS.table.load),
+  notebook: lazy(VIEWERS.notebook.load),
+  pdf: lazy(VIEWERS.pdf.load),
+  photo: lazy(VIEWERS.photo.load),
+  word: lazy(VIEWERS.word.load),
+  sheet: lazy(VIEWERS.sheet.load),
+  font: lazy(VIEWERS.font.load),
+  model: lazy(VIEWERS.model.load),
+  archive: lazy(VIEWERS.archive.load),
+};
 
 interface BoundaryProps {
   readonly fallback: ReactNode;
@@ -41,40 +44,11 @@ interface PreviewViewerProps extends ViewerProps {
   readonly kind: PreviewKind;
 }
 
-/** The registered viewer for a kind. Each is declared above, once, so none is created while rendering. */
+/** The registered viewer for a kind. */
 function Viewer({ kind, ...props }: PreviewViewerProps) {
-  switch (kind) {
-    case 'image':
-      return <ImageViewer {...props} />;
-    case 'video':
-      return <VideoViewer {...props} />;
-    case 'audio':
-      return <AudioViewer {...props} />;
-    case 'code':
-      return <CodeViewer {...props} />;
-    case 'markdown':
-      return <MarkdownViewer {...props} />;
-    case 'table':
-      return <TableViewer {...props} />;
-    case 'notebook':
-      return <NotebookViewer {...props} />;
-    case 'pdf':
-      return <PdfViewer {...props} />;
-    case 'photo':
-      return <PhotoViewer {...props} />;
-    case 'word':
-      return <WordViewer {...props} />;
-    case 'sheet':
-      return <SheetViewer {...props} />;
-    case 'font':
-      return <FontViewer {...props} />;
-    case 'model':
-      return <ModelViewer {...props} />;
-    case 'archive':
-      return <ArchiveViewer {...props} />;
-    default:
-      return null;
-  }
+  if (kind === 'generic') return null;
+  const Registered = COMPONENTS[kind];
+  return <Registered {...props} />;
 }
 
 /** Shows the viewer the registry names for this kind, loading its code first. */
