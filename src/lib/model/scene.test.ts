@@ -11,7 +11,7 @@ import { FakeRenderer } from '../../test/fakeRenderer';
 import { binaryStl, cubeTriangles } from '../../test/modelFiles';
 import { ModelError } from './errors';
 import { parseStl } from './stl';
-import { ModelScene, disposeObject, meshObject, renderRatio } from './scene';
+import { ModelScene, disposeObject, drawCost, meshObject, ratioWithin, renderRatio } from './scene';
 
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>();
@@ -247,5 +247,109 @@ describe('a model of many parts on top of each other', () => {
     const ratios = FakeRenderer.made.map((drawn) => drawn.pixelRatio);
     expect(ratios.at(-2)).toBeLessThan(0.4);
     expect(ratios.at(-1)).toBe(1);
+  });
+});
+
+describe('drawCost and ratioWithin', () => {
+  it('takes one measurement as all pixels, and two as a fixed part and a part that grows with the square', () => {
+    expect(drawCost([])).toBeNull();
+    expect(drawCost([{ ratio: 0.5, ms: 100 }])).toEqual({ fixed: 0, pixels: 400 });
+    const two = drawCost([
+      { ratio: 0.5, ms: 150 },
+      { ratio: 1, ms: 300 },
+    ]);
+    expect(two?.pixels).toBeCloseTo(200);
+    expect(two?.fixed).toBeCloseTo(100);
+    // a later drawing that was not slower says nothing new about the pixels
+    expect(
+      drawCost([
+        { ratio: 0.5, ms: 150 },
+        { ratio: 1, ms: 100 },
+      ])
+    ).toEqual({ fixed: 0, pixels: 100 });
+  });
+
+  it('gives the largest ratio that fits the time, none when the fixed part alone does not, any when pixels are free', () => {
+    expect(ratioWithin({ fixed: 100, pixels: 400 }, 500)).toBeCloseTo(1);
+    expect(ratioWithin({ fixed: 600, pixels: 400 }, 500)).toBe(0);
+    expect(ratioWithin({ fixed: 10, pixels: 0 }, 500)).toBe(Infinity);
+  });
+});
+
+describe('the ratio of a picture that is still, and of one that moves', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => FakeRenderer.clock);
+    Object.defineProperty(globalThis, 'devicePixelRatio', { value: 2, configurable: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(globalThis, 'devicePixelRatio');
+  });
+  const settled = () => vi.advanceTimersByTimeAsync(5000);
+
+  it('draws a model that is cheap to draw at the full ratio of the display, in steps, and no larger', async () => {
+    FakeRenderer.cost = (ratio) => 20 * ratio ** 2;
+    make().show(model());
+    await settled();
+    expect(renderer().pixelRatio).toBe(2);
+    expect(Math.max(...renderer().ratios)).toBe(2);
+  });
+
+  it('draws many parts at the full ratio once a measured drawing shows they are cheap', async () => {
+    FakeRenderer.cost = (ratio) => 30 * ratio ** 2;
+    make().show(stackedParts(10_000));
+    // the estimate alone would draw this small, as it counts every part as covering the picture
+    expect(renderer().pixelRatio).toBeLessThan(0.4);
+    await settled();
+    expect(renderer().pixelRatio).toBe(2);
+  });
+
+  it('does not raise the ratio of a picture that already took longer than the budget', async () => {
+    FakeRenderer.cost = (ratio) => 3000 * ratio ** 2;
+    make().show(model());
+    await settled();
+    // the first picture is drawn from the estimate; nothing more is asked of a card that is slow
+    expect(new Set(renderer().ratios).size).toBe(1);
+  });
+
+  it('keeps one ratio for the whole of a gesture and makes the picture sharp after it', async () => {
+    FakeRenderer.cost = (ratio) => 100 * ratio ** 2;
+    const scene = make();
+    scene.show(model());
+    await settled();
+    const before = renderer().ratios.length;
+    const still = renderer().pixelRatio;
+    for (let i = 0; i < 20; i++) {
+      scene.rotatePixels(5, 1);
+      await vi.advanceTimersByTimeAsync(20);
+    }
+    const moving = renderer().ratios.slice(before);
+    expect(moving).toHaveLength(1);
+    expect(moving[0]).toBeLessThan(still);
+    await settled();
+    expect(renderer().pixelRatio).toBe(still);
+  });
+
+  it('does not lower the ratio to move a model that is cheap to draw', async () => {
+    FakeRenderer.cost = () => 2;
+    const scene = make();
+    scene.show(model());
+    await settled();
+    const before = renderer().ratios.length;
+    scene.zoomBy(0.8);
+    scene.rotateBy(0.2, 0);
+    expect(renderer().ratios.slice(before)).toEqual([]);
+  });
+
+  it('stops measuring when the scene is disposed', async () => {
+    FakeRenderer.cost = (ratio) => 20 * ratio ** 2;
+    const scene = make();
+    scene.show(model());
+    scene.dispose();
+    const drawn = renderer().rendered.length;
+    await settled();
+    expect(renderer().rendered).toHaveLength(drawn);
   });
 });

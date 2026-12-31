@@ -4,8 +4,10 @@ import {
   BufferGeometry,
   DirectionalLight,
   DoubleSide,
+  Frustum,
   HemisphereLight,
   Material,
+  Matrix4,
   Mesh,
   MeshStandardMaterial,
   Object3D,
@@ -30,9 +32,9 @@ const TURN_PER_WIDTH = Math.PI * 2;
  * Parts that lie over each other are slow to draw because each one paints the pixels it covers again,
  * not because of how many there are: measured on a software renderer in Chromium, a part that covers
  * the picture costs about as much as ten that are spread out. A pixel of a part costs about 90
- * nanoseconds there, so this is under a second when the parts cover the picture many times over.
+ * nanoseconds there, so this is about a second or less when the parts cover the picture many times over.
  */
-const FILL_BUDGET = 8_000_000;
+const FILL_BUDGET = 5_000_000;
 /** The picture is never drawn with fewer pixels than this fraction of its size, in each direction. */
 const LEAST_RATIO = 0.04;
 
@@ -47,6 +49,63 @@ export function renderRatio(deviceRatio: number, fill: number): number {
   const affordable = Math.sqrt(FILL_BUDGET / Math.max(1, fill));
   return Math.max(LEAST_RATIO, Math.min(wanted, affordable));
 }
+
+/**
+ * The longest a picture that stands still may take to draw, as predicted before it is drawn. A model
+ * that is still is drawn larger in steps while the prediction stays under this, so that the picture
+ * is sharp as soon as it can be, and no single drawing keeps the page busy for much more than a second.
+ */
+const STILL_BUDGET_MS = 800;
+/**
+ * The time the pixels of a picture may take to draw (on top of the time that does not depend on the
+ * ratio), measured on the picture that stood still, for the model to be moved at that ratio. It is far below what a still picture may take because turning and zooming
+ * make drawing slower than the picture that was measured (parts come near and cover the screen).
+ */
+const MOVING_BUDGET_MS = 25;
+/** The model counts as moving until this long after the last turn or zoom. */
+const IDLE_MS = 100;
+/** The most the ratio grows in one step, so that a time that was measured too short cannot cause a jump. */
+const MAX_GROWTH = 4;
+/** A step that would grow the ratio less than this is not worth a drawing. */
+const MIN_GROWTH = 1.1;
+
+/** How long a drawing takes at a ratio, as a fixed part and a part that grows with the pixels drawn. */
+export interface DrawCost {
+  /** Milliseconds that do not depend on the ratio (every part is set up however small it is drawn). */
+  readonly fixed: number;
+  /** Milliseconds for a ratio of one, which grow with the square of the ratio. */
+  readonly pixels: number;
+}
+
+export interface Sample {
+  readonly ratio: number;
+  readonly ms: number;
+}
+
+/**
+ * What drawing costs, from what was measured. One measurement says how long the whole drawing took
+ * and is taken to grow with the pixels; two at different ratios also tell the part that does not.
+ */
+export function drawCost(samples: readonly Sample[]): DrawCost | null {
+  const last = samples.at(-1);
+  if (!last) return null;
+  const before = samples.at(-2);
+  if (before && last.ratio >= before.ratio * MIN_GROWTH && last.ms > before.ms) {
+    const pixels = (last.ms - before.ms) / (last.ratio ** 2 - before.ratio ** 2);
+    const fixed = Math.max(0, last.ms - pixels * last.ratio ** 2);
+    return { fixed, pixels };
+  }
+  return { fixed: 0, pixels: last.ms / last.ratio ** 2 };
+}
+
+/** The largest ratio whose drawing is predicted to take no more than `ms`. */
+export function ratioWithin(cost: DrawCost, ms: number): number {
+  if (ms <= cost.fixed) return 0;
+  return cost.pixels <= 0 ? Infinity : Math.sqrt((ms - cost.fixed) / cost.pixels);
+}
+
+/** A ratio close to what the display asks for is what it asks for: one more step would only cost time. */
+const snapped = (ratio: number, wanted: number): number => (ratio >= wanted * 0.9 ? wanted : ratio);
 
 /** The sphere around each part of a model, in the scene: its centre and its radius, four numbers a part. */
 export function partSpheres(model: Object3D): Float32Array {
@@ -130,6 +189,18 @@ export class ModelScene {
   private model: Object3D | null = null;
   private frame = 0;
   private done = false;
+  /** True from the first turn or zoom of a gesture until the model has been still for `IDLE_MS`. */
+  private readonly probe = new Uint8Array(4);
+  private moving = false;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private stepTimer: ReturnType<typeof setTimeout> | undefined;
+  private pollTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Counts the times a settling was cancelled, so that a step that was waiting knows it is out of date. */
+  private epoch = 0;
+  /** What drawing at the ratios tried since the model last stood still took, newest last. */
+  private samples: Sample[] = [];
+  /** What drawing cost when the picture last settled, to choose a ratio for the next gesture. */
+  private cost: DrawCost | null = null;
   private readonly resizer: () => void;
   private readonly stopObserving: () => void;
   private readonly lost: (event: Event) => void;
@@ -195,6 +266,7 @@ export class ModelScene {
     this.camera.far = this.fit * 20;
     this.view = homeView(this.fit);
     this.place();
+    this.settle(true);
     return { size: [size.x, size.y, size.z] };
   }
 
@@ -203,35 +275,190 @@ export class ModelScene {
     this.camera.position.set(this.center.x + x, this.center.y + y, this.center.z + z);
     this.camera.lookAt(this.center);
     this.camera.updateProjectionMatrix();
-    this.adjustRatio();
-    this.requestRender();
   }
 
   /**
-   * Sets how many pixels are drawn for each on screen, from how much of the picture the parts cover
-   * as seen from the camera now: a sphere that is near covers the picture, and a far one a dot.
+   * A turn, a zoom or a reset. When a gesture starts the ratio is lowered once if drawing would be
+   * slow, and it stays as it is until the gesture is over, so the picture does not change size under
+   * the hand. Then the picture is made sharp again (see `settle`).
    */
-  private adjustRatio(): void {
+  private moved(): void {
+    this.place();
+    this.cancelSteps();
+    if (!this.moving) {
+      this.moving = true;
+      this.setRatio(this.movingRatio());
+    }
+    clearTimeout(this.idleTimer);
+    // while drawing is slow the next turn arrives late, so the wait grows with the time of a drawing
+    const frame = this.cost ? this.cost.fixed + this.cost.pixels * this.ratio ** 2 : 0;
+    this.idleTimer = setTimeout(
+      () => {
+        this.idleTimer = undefined;
+        this.moving = false;
+        this.settle(false);
+      },
+      IDLE_MS + 2 * frame
+    );
+    this.requestRender();
+  }
+
+  private cancelSteps(): void {
+    clearTimeout(this.stepTimer);
+    this.stepTimer = undefined;
+    clearTimeout(this.pollTimer);
+    this.pollTimer = undefined;
+    this.epoch++;
+  }
+
+  private setRatio(next: number): void {
+    if (Math.abs(next - this.ratio) < 0.01) return;
+    this.ratio = next;
+    this.renderer.setPixelRatio(next);
+  }
+
+  /** The ratio the display asks for, at most 2. */
+  private wantedRatio(): number {
+    return Math.min(2, globalThis.devicePixelRatio || 1);
+  }
+
+  /**
+   * The ratio to move at: the one that was drawn still, lowered when the last measured drawing was too
+   * slow for a moving picture, and when the parts on screen cover the picture so many times that
+   * drawing would be slow whatever was measured.
+   */
+  private movingRatio(): number {
+    let ratio = Math.min(this.ratio, this.estimatedRatio());
+    // the part of a drawing that does not depend on the ratio cannot be saved by lowering it
+    if (this.cost) {
+      ratio = Math.min(ratio, ratioWithin(this.cost, this.cost.fixed + MOVING_BUDGET_MS));
+    }
+    return Math.max(LEAST_RATIO, ratio);
+  }
+
+  /**
+   * Makes the picture sharp once the model stands still: draws it, times the drawing, and draws it
+   * again with more pixels for as long as the time still predicted stays within `STILL_BUDGET_MS`.
+   * `first` is the first picture of a model (or after the box changed size), which starts from the
+   * estimate of what the parts on screen cost, because nothing has been measured yet.
+   */
+  private settle(first: boolean): void {
+    this.cancelSteps();
+    this.samples = [];
+    if (first) this.setRatio(this.estimatedRatio());
+    else if (this.cost) {
+      // The view changed, but what a drawing cost before is known. Zooming in can make drawing several
+      // times slower, so start where an eighth of the budget is predicted, and let the steps go on.
+      const start = Math.min(this.wantedRatio(), ratioWithin(this.cost, STILL_BUDGET_MS / 8));
+      this.setRatio(Math.max(this.ratio, snapped(start, this.wantedRatio())));
+    }
+    if (!this.model) {
+      this.setRatio(this.wantedRatio());
+      this.requestRender();
+      return;
+    }
+    this.stepTimer = setTimeout(() => {
+      this.step();
+    }, 0);
+  }
+
+  /** One step of `settle`: a timed drawing, then the ratio of the next one, if there is to be one. */
+  private step(): void {
+    this.stepTimer = undefined;
+    if (this.done || this.moving) return;
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    const epoch = this.epoch;
+    void this.drawTimed(epoch).then((ms) => {
+      if (ms !== null && epoch === this.epoch) this.stepDone(ms);
+    });
+  }
+
+  private stepDone(ms: number): void {
+    this.samples.push({ ratio: this.ratio, ms });
+    const cost = drawCost(this.samples);
+    this.cost = cost;
+    const wanted = this.wantedRatio();
+    if (!cost || this.ratio >= wanted - 0.01) return;
+    const next = Math.min(
+      wanted,
+      this.ratio * MAX_GROWTH,
+      Math.max(ratioWithin(cost, STILL_BUDGET_MS), this.ratio)
+    );
+    if (next < this.ratio * MIN_GROWTH && next < wanted - 0.01) return;
+    // close enough to what the display asks for is what it asks for
+    this.setRatio(snapped(next, wanted));
+    this.stepTimer = setTimeout(() => {
+      this.step();
+    }, 0);
+  }
+
+  /**
+   * Draws and says how many milliseconds the graphics card needed, or null if something else
+   * happened first (`epoch` is no longer the current one). Where the browser gives a fence (WebGL 2)
+   * the wait is polled, so the page is never blocked while the card works; elsewhere one pixel is
+   * read back, which blocks for the time of the drawing. Drawings that were still queued are waited
+   * for first, so they are not counted in this one.
+   */
+  private async drawTimed(epoch: number): Promise<number | null> {
+    const gl = this.renderer.getContext();
+    const fenced = 'fenceSync' in gl;
+    if (fenced) await this.fence(gl, epoch);
+    else gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.probe);
+    if (epoch !== this.epoch || this.done) return null;
+    const started = performance.now();
+    this.renderer.render(this.scene, this.camera);
+    if (fenced) await this.fence(gl, epoch);
+    else gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.probe);
+    return epoch === this.epoch && !this.done ? performance.now() - started : null;
+  }
+
+  /** Resolves when the graphics card has done everything that was sent to it so far. */
+  private fence(gl: WebGL2RenderingContext, epoch: number): Promise<void> {
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    return new Promise((resolve) => {
+      const poll = () => {
+        this.pollTimer = undefined;
+        const status = sync ? gl.clientWaitSync(sync, 0, 0) : gl.ALREADY_SIGNALED;
+        if (status === gl.TIMEOUT_EXPIRED && epoch === this.epoch && !this.done) {
+          this.pollTimer = setTimeout(poll, 2);
+          return;
+        }
+        if (sync) gl.deleteSync(sync);
+        resolve();
+      };
+      poll();
+    });
+  }
+
+  /**
+   * How many pixels it is safe to draw for each on screen when nothing has been measured: from how
+   * much of the picture the parts that are in view cover from the camera now. A sphere that is near
+   * covers the picture and a far one is a dot; parts off screen or behind the camera cost nothing.
+   */
+  private estimatedRatio(): number {
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
     const area = width * height;
     // how many pixels one unit of radius spans, at a distance of one unit
     const scale = height / 2 / Math.tan((FOV * Math.PI) / 360);
+    this.camera.updateMatrixWorld();
+    const frustum = new Frustum().setFromProjectionMatrix(
+      new Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
+    );
     const camera = this.camera.position;
+    const sphere = new Sphere();
     let fill = 0;
     for (let i = 0; i + 3 < this.spheres.length; i += 4) {
-      const distance = Math.hypot(
-        this.spheres[i] - camera.x,
-        this.spheres[i + 1] - camera.y,
-        this.spheres[i + 2] - camera.z
-      );
-      const radius = (this.spheres[i + 3] * scale) / Math.max(distance, this.spheres[i + 3], 1e-9);
+      sphere.center.set(this.spheres[i], this.spheres[i + 1], this.spheres[i + 2]);
+      sphere.radius = this.spheres[i + 3];
+      if (!frustum.intersectsSphere(sphere)) continue;
+      const distance = sphere.center.distanceTo(camera);
+      const radius = (sphere.radius * scale) / Math.max(distance, sphere.radius, 1e-9);
       fill += Math.min(area, Math.PI * radius * radius);
     }
-    const next = renderRatio(globalThis.devicePixelRatio, fill);
-    if (Math.abs(next - this.ratio) < 0.02) return;
-    this.ratio = next;
-    this.renderer.setPixelRatio(next);
+    return renderRatio(globalThis.devicePixelRatio, fill);
   }
 
   /** Turns the model by pixels dragged across and down the picture. */
@@ -244,17 +471,17 @@ export class ModelScene {
 
   rotateBy(dTheta: number, dPhi: number): void {
     this.view = rotated(this.view, dTheta, dPhi);
-    this.place();
+    this.moved();
   }
 
   zoomBy(factor: number): void {
     this.view = zoomed(this.view, factor, this.fit);
-    this.place();
+    this.moved();
   }
 
   reset(): void {
     this.view = homeView(this.fit);
-    this.place();
+    this.moved();
   }
 
   private resize(): void {
@@ -264,8 +491,9 @@ export class ModelScene {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.adjustRatio();
     this.requestRender();
+    // a gesture goes on at its own ratio; any other change of size starts the picture over
+    if (!this.moving) this.settle(true);
   }
 
   /** Draws once, soon. Several requests before then are one drawing. */
@@ -282,6 +510,8 @@ export class ModelScene {
     if (this.done) return;
     this.done = true;
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.idleTimer);
+    this.cancelSteps();
     this.stopObserving();
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('webglcontextlost', this.lost);

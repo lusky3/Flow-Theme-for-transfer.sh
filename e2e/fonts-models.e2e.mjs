@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { PORT, lanAddress, launchBrowser, startPrefixProxy, startServer } from './helpers.mjs';
 import { ttf, woff, woff2 } from './font-fixtures.mjs';
 import {
+  assemblyGlb,
   bigBinaryStl,
   bigObj,
   binaryStl,
@@ -748,6 +749,63 @@ describe('3D model viewer on the real server', () => {
     const text = await res.text();
     assert.match(text, /three\.js \d+\.\d+\.\d+ \(MIT\)/);
     assert.match(text, /Permission is hereby granted, free of charge/);
+  });
+
+  test('an assembly of 300 parts is sharp once it is still, first view and zoomed, and keeps one size while it moves', async (t) => {
+    const { url } = await upload('assembly.glb', assemblyGlb(300), OCTET);
+    const page = await newPage({ width: 830, height: 900 });
+    await page.goto(url, { waitUntil: 'load' });
+    if (!(await modelShown(page, '3,600 triangles'))) return;
+    const ratio = () =>
+      page.evaluate(() => {
+        const canvas = document.querySelector('canvas');
+        return canvas.width / canvas.clientWidth;
+      });
+    const wanted = await page.evaluate(() => Math.min(2, window.devicePixelRatio || 1));
+    await page.waitForFunction(
+      (full) => {
+        const canvas = document.querySelector('canvas');
+        return canvas.width / canvas.clientWidth >= full - 0.01;
+      },
+      wanted,
+      { timeout: 3000 }
+    );
+    assert.ok((await ratio()) >= wanted - 0.01, 'sharp in the first view');
+    const box = await viewer(page).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    // the sizes that the picture has while a gesture goes on
+    await page.evaluate(() => {
+      window.__sizes = new Set();
+      window.__last = 0;
+      window.addEventListener('wheel', () => (window.__last = performance.now()), true);
+      setInterval(() => {
+        const canvas = document.querySelector('canvas');
+        window.__sizes.add(canvas.width);
+      }, 5);
+    });
+    for (let i = 0; i < 8; i++) {
+      await page.mouse.wheel(0, -200);
+      await page.waitForTimeout(30);
+    }
+    const sizes = await page.evaluate(() => [...window.__sizes]);
+    assert.ok(sizes.length <= 3, `one size in the gesture, plus the start and the end: ${sizes}`);
+    await page.waitForFunction(
+      ([full, last]) => {
+        const canvas = document.querySelector('canvas');
+        return (
+          canvas.width / canvas.clientWidth >= full - 0.01 &&
+          performance.now() - window.__last < 20_000 &&
+          last >= 0
+        );
+      },
+      [wanted, 0],
+      { timeout: 4000 }
+    );
+    const settledAfter = await page.evaluate(() => performance.now() - window.__last);
+    t.diagnostic(`zoomed picture was sharp ${Math.round(settledAfter)} ms after the last zoom`);
+    assert.ok((await ratio()) >= wanted - 0.01, 'sharp once zoomed in and still');
+    assert.ok(settledAfter < 3000, `within a few seconds of the last zoom (${settledAfter} ms)`);
+    await page.context().close();
   });
 
   test('a font and a model work in the dark and by keyboard', async () => {

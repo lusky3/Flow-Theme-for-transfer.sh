@@ -4,7 +4,10 @@
 // image on a server with no type list.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { canHideMimeTypes, launchBrowser, startServer } from './helpers.mjs';
+import { cubeGlb } from './model-fixtures.mjs';
+import { makePdf } from './pdf-fixtures.mjs';
 
 const PORT_A = Number(process.env.E2E_FAILURE_PORT || 18090);
 const PORT_B = Number(process.env.E2E_FAILURE_NOTYPES_PORT || 18091);
@@ -287,4 +290,64 @@ describe('a decrypted image on a server with no type list', () => {
       await context.close();
     }
   });
+});
+
+// The viewer's own files are what fails here, not the visitor's file: a request that is aborted and
+// one that is answered with 404, for the 3D loader, the photo worker, PDF.js and its worker. The
+// card must say the viewer could not be loaded, never that the file or the browser is at fault.
+const photo = (name) => readFileSync(new URL(`./photo-fixtures/${name}`, import.meta.url));
+const VIEWER_FILES = [
+  [
+    '3D loader',
+    'a.glb',
+    'application/octet-stream',
+    () => cubeGlb(),
+    '**/scripts/GLTFLoader-*.js',
+    /the 3D viewer could not be loaded/,
+  ],
+  [
+    'photo worker',
+    'a.tif',
+    'image/tiff',
+    () => photo('lzw.tif'),
+    '**/scripts/photo.worker-*.js',
+    /the photo viewer could not be loaded/,
+  ],
+  [
+    'PDF.js',
+    'a.pdf',
+    'application/pdf',
+    () => makePdf(),
+    '**/scripts/pdf-*.js',
+    /the PDF viewer could not be loaded/,
+  ],
+  [
+    'PDF.js worker',
+    'b.pdf',
+    'application/pdf',
+    () => makePdf(),
+    '**/pdfjs/pdf.worker.min.js',
+    /the PDF viewer could not be loaded/,
+  ],
+];
+
+describe('a viewer file that cannot be loaded is not blamed on the file or the browser', () => {
+  for (const [what, name, type, body, pattern, message] of VIEWER_FILES) {
+    for (const how of ['aborted', '404']) {
+      test(`${what}: ${how}`, async () => {
+        const { url } = await upload(BASE, name, body(), { 'Content-Type': type });
+        const { page, context } = await newPage(url);
+        await page.route(pattern, (route) =>
+          how === 'aborted' ? route.abort() : route.fulfill({ status: 404, body: 'gone' })
+        );
+        await page.goto(url);
+        await page.getByText(message).waitFor({ timeout: 30000 });
+        assert.equal(
+          await page.getByText(/damaged|cannot show this kind|could not open/).count(),
+          0
+        );
+        await context.close();
+      });
+    }
+  }
 });

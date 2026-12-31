@@ -11,7 +11,16 @@ export class FakeRenderer {
   disposed = false;
   contextLost = false;
   pixelRatio = 0;
+  /** Every ratio that was set, in order. */
+  readonly ratios: number[] = [];
   clear: unknown[] = [];
+
+  /** Milliseconds that drawing takes at a ratio: the time the clock moves on for each drawing. */
+  static cost: (ratio: number) => number = () => 0;
+  /** The clock `performance.now` reads in tests that time drawings. */
+  static clock = 0;
+
+  readonly gl = { readPixels: () => {}, RGBA: 6408, UNSIGNED_BYTE: 5121 };
 
   constructor() {
     if (FakeRenderer.failing) throw new Error('Error creating WebGL context.');
@@ -21,10 +30,17 @@ export class FakeRenderer {
   static reset(): void {
     FakeRenderer.failing = false;
     FakeRenderer.made = [];
+    FakeRenderer.cost = () => 0;
+    FakeRenderer.clock = 0;
+  }
+
+  getContext() {
+    return this.gl;
   }
 
   setPixelRatio(ratio: number): void {
     this.pixelRatio = ratio;
+    this.ratios.push(ratio);
   }
 
   setClearColor(...args: unknown[]): void {
@@ -37,6 +53,7 @@ export class FakeRenderer {
 
   render(): void {
     this.rendered.push(this.rendered.length + 1);
+    FakeRenderer.clock += FakeRenderer.cost(this.pixelRatio);
   }
 
   dispose(): void {

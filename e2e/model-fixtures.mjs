@@ -269,3 +269,140 @@ function readJson(file) {
   const length = file.readUInt32LE(12);
   return JSON.parse(file.subarray(20, 20 + length).toString('utf8'));
 }
+
+const UNIT_CUBE = (() => {
+  const faces = [
+    [
+      [-1, 0, 0],
+      [
+        [-1, -1, -1],
+        [-1, 1, -1],
+        [-1, 1, 1],
+        [-1, -1, 1],
+      ],
+    ],
+    [
+      [1, 0, 0],
+      [
+        [1, -1, -1],
+        [1, -1, 1],
+        [1, 1, 1],
+        [1, 1, -1],
+      ],
+    ],
+    [
+      [0, -1, 0],
+      [
+        [-1, -1, -1],
+        [-1, -1, 1],
+        [1, -1, 1],
+        [1, -1, -1],
+      ],
+    ],
+    [
+      [0, 1, 0],
+      [
+        [-1, 1, -1],
+        [1, 1, -1],
+        [1, 1, 1],
+        [-1, 1, 1],
+      ],
+    ],
+    [
+      [0, 0, -1],
+      [
+        [-1, -1, -1],
+        [1, -1, -1],
+        [1, 1, -1],
+        [-1, 1, -1],
+      ],
+    ],
+    [
+      [0, 0, 1],
+      [
+        [-1, -1, 1],
+        [-1, 1, 1],
+        [1, 1, 1],
+        [1, -1, 1],
+      ],
+    ],
+  ];
+  const data = [];
+  for (const [, quad] of faces)
+    for (const i of [0, 1, 2, 0, 2, 3]) data.push(...quad.map((_, k) => quad[i][k] / 2));
+  const normals = [];
+  for (const [normal] of faces) for (let i = 0; i < 6; i++) normals.push(...normal);
+  return { data, normals };
+})();
+
+/**
+ * A GLB that looks like a real assembly, not random parts: a lattice of long thin beams along the
+ * three axes, a bolt at each joint and a plate now and then, each part in its own sub-group inside a
+ * group for its slab, so that the parts are nested two levels down. All parts share one cube mesh
+ * and are shaped by the scale of their node.
+ */
+export function assemblyGlb(count) {
+  const bin = Buffer.alloc(UNIT_CUBE.data.length * 8);
+  UNIT_CUBE.data.forEach((v, i) => bin.writeFloatLE(v, i * 4));
+  UNIT_CUBE.normals.forEach((v, i) => bin.writeFloatLE(v, UNIT_CUBE.data.length * 4 + i * 4));
+  const nodes = [{ children: [] }];
+  const parts = [];
+  const side = Math.max(2, Math.ceil(Math.cbrt(count / 4)));
+  outer: for (let i = 0; i < side; i++) {
+    for (let j = 0; j < side; j++) {
+      for (let k = 0; k < side; k++) {
+        const at = [i, j, k];
+        const part = (scale, centre) => ({
+          mesh: 0,
+          scale,
+          translation: centre.map((v, n) => v - at[n]),
+        });
+        parts.push([i, part([1, 0.05, 0.05], [i + 0.5, j, k])]);
+        parts.push([i, part([0.05, 1, 0.05], [i, j + 0.5, k])]);
+        parts.push([i, part([0.05, 0.05, 1], [i, j, k + 0.5])]);
+        parts.push([i, part([0.14, 0.14, 0.14], [i, j, k])]);
+        if ((i + j + k) % 3 === 0)
+          parts.push([i, part([0.9, 0.9, 0.02], [i + 0.5, j + 0.5, k + 0.02])]);
+        if (parts.length >= count) break outer;
+      }
+    }
+  }
+  const slabs = new Map();
+  for (const [i, spec] of parts.slice(0, count)) {
+    if (!slabs.has(i)) {
+      nodes[0].children.push(nodes.length);
+      slabs.set(i, nodes.length);
+      nodes.push({ children: [], translation: [i, 0, 0] });
+    }
+    const group = nodes.length;
+    nodes.push({ children: [group + 1] });
+    nodes.push(spec);
+    nodes[slabs.get(i)].children.push(group);
+  }
+  return glb(
+    {
+      asset: { version: '2.0' },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes,
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 } }] }],
+      accessors: [
+        {
+          bufferView: 0,
+          componentType: 5126,
+          count: 36,
+          type: 'VEC3',
+          min: [-0.5, -0.5, -0.5],
+          max: [0.5, 0.5, 0.5],
+        },
+        { bufferView: 1, componentType: 5126, count: 36, type: 'VEC3' },
+      ],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: 432 },
+        { buffer: 0, byteOffset: 432, byteLength: 432 },
+      ],
+      buffers: [{ byteLength: 864 }],
+    },
+    bin
+  );
+}
