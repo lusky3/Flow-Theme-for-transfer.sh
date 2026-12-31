@@ -40,7 +40,7 @@ function readNetwork(source: ReadableStreamDefaultReader<Uint8Array>) {
 }
 
 /** The same stream, after its first two bytes were looked at. */
-async function sniff(raw: ReadableStream<Uint8Array>) {
+async function sniff(raw: ReadableStream<Uint8Array>, maxBytes: number) {
   const source = raw.getReader();
   const first: Uint8Array[] = [];
   let length = 0;
@@ -50,6 +50,7 @@ async function sniff(raw: ReadableStream<Uint8Array>) {
     first.push(value);
     length += value.length;
   }
+  let received = length;
   const head = new Uint8Array(length);
   let at = 0;
   for (const chunk of first) {
@@ -62,8 +63,15 @@ async function sniff(raw: ReadableStream<Uint8Array>) {
     },
     async pull(controller) {
       const { value, done } = await readNetwork(source);
-      if (done) controller.close();
-      else controller.enqueue(value);
+      if (done) {
+        controller.close();
+        return;
+      }
+      received += value.length;
+      // the server's bytes are counted here, before decompression: a file may be small to read
+      // once unpacked and still be a very large download
+      if (received > maxBytes) throw new StreamLimitError('too much data received');
+      controller.enqueue(value);
     },
     cancel: (reason) => source.cancel(reason),
   });
@@ -148,7 +156,7 @@ export async function listStream(
   limits: ArchiveLimits,
   signal?: AbortSignal
 ): Promise<ArchiveListing> {
-  const { stream, gzip } = await sniff(raw);
+  const { stream, gzip } = await sniff(raw, limits.maxDownloadBytes);
   const { tap, start } = tapStart();
   const plain = gzip ? stream.pipeThrough(tap).pipeThrough(gunzip()) : stream;
   const reader = new ByteReader(plain.getReader(), limits.maxStreamBytes);

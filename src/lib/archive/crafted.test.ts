@@ -216,6 +216,22 @@ describe('streams', () => {
     ).rejects.toThrow(/not a TAR/);
   });
 
+  it('stops reading what the server sends at its own limit, apart from the one for unpacked data', async () => {
+    expect(DEFAULT_LIMITS.maxDownloadBytes).toBe(25 * 1024 * 1024);
+    expect(DEFAULT_LIMITS.maxStreamBytes).toBe(100 * 1024 * 1024);
+    const blocks: Uint8Array[] = [];
+    for (let i = 0; i < 200; i++) blocks.push(header({ name: `f${i}.txt`, size: 0 }));
+    const bytes = concat(...blocks, END);
+    const limits = { ...DEFAULT_LIMITS, maxDownloadBytes: 20_000 };
+    const listing = await listStream(streamOfBytes(bytes), 'a.tar', limits);
+    expect(listing.incomplete).toBe(true);
+    expect(listing.note).toMatch(/incomplete/);
+    expect(listing.count).toBeGreaterThan(0);
+    expect(listing.count).toBeLessThan(200);
+    const whole = await listStream(streamOfBytes(bytes), 'a.tar', DEFAULT_LIMITS);
+    expect(whole.count).toBe(200);
+  });
+
   it('lists a tar of one empty block as empty', async () => {
     const listing = await listStream(streamOfBytes(new Uint8Array(512)), 'a.tar', DEFAULT_LIMITS);
     expect(listing.count).toBe(0);

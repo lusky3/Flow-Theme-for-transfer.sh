@@ -83,6 +83,9 @@ function Whole({ url, family, filename, contentType, onGone }: Omit<SourceProps,
   );
 }
 
+/** What is already in memory was downloaded by the page's own single GET: only decompression is limited. */
+const IN_MEMORY_LIMITS = { ...DEFAULT_LIMITS, maxDownloadBytes: Number.MAX_SAFE_INTEGER };
+
 function WholeListed({
   bytes,
   family,
@@ -91,8 +94,8 @@ function WholeListed({
   const list = useCallback(
     (signal: AbortSignal) =>
       family === 'zip'
-        ? listZip(memorySource(bytes), DEFAULT_LIMITS)
-        : listStream(streamOfBytes(bytes), rest.filename, DEFAULT_LIMITS, signal),
+        ? listZip(memorySource(bytes), IN_MEMORY_LIMITS)
+        : listStream(streamOfBytes(bytes), rest.filename, IN_MEMORY_LIMITS, signal),
     [bytes, family, rest.filename]
   );
   return <Listed list={list} {...rest} />;

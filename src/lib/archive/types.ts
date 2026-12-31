@@ -32,6 +32,8 @@ export interface ArchiveLimits {
   readonly maxDirectoryBytes: number;
   /** TAR: the most decompressed bytes that are read. */
   readonly maxStreamBytes: number;
+  /** TAR: the most bytes that are received from the server (before any decompression). */
+  readonly maxDownloadBytes: number;
   /** Milliseconds for the whole listing. */
   readonly timeoutMs: number;
 }
@@ -40,6 +42,7 @@ export const DEFAULT_LIMITS: ArchiveLimits = {
   maxEntries: 5000,
   maxDirectoryBytes: 10 * 1024 * 1024,
   maxStreamBytes: 100 * 1024 * 1024,
+  maxDownloadBytes: 25 * 1024 * 1024,
   timeoutMs: 30_000,
 };
 
