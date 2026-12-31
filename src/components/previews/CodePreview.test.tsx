@@ -26,26 +26,33 @@ describe('CodePreview', () => {
     });
   });
 
-  it('shows error when fetch fails', async () => {
-    vi.spyOn(global, 'fetch').mockResolvedValue({
-      ok: false,
-    } as Response);
-
-    render(<CodePreview url="https://example.com/code.js" filename="code.js" />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Failed to load file')).toBeInTheDocument();
-    });
+  it.each([404, 410])('says the file is gone on a %i and calls onGone', async (status) => {
+    vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status } as Response);
+    const onGone = vi.fn();
+    render(<CodePreview url="https://example.com/code.js" filename="code.js" onGone={onGone} />);
+    expect(
+      await screen.findByText('Preview not available: this file is no longer available.')
+    ).toBeInTheDocument();
+    expect(onGone).toHaveBeenCalledTimes(1);
   });
 
-  it('shows error on network failure', async () => {
+  it('says the file could not be loaded on a 500, and sends one GET', async () => {
+    const spy = vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status: 500 } as Response);
+    const onGone = vi.fn();
+    render(<CodePreview url="https://example.com/code.js" filename="code.js" onGone={onGone} />);
+    expect(
+      await screen.findByText('Preview not available: the file could not be loaded.')
+    ).toBeInTheDocument();
+    expect(onGone).not.toHaveBeenCalled();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the file could not be loaded when there is no answer', async () => {
     vi.spyOn(global, 'fetch').mockRejectedValue(new Error('Network error'));
-
     render(<CodePreview url="https://example.com/code.js" filename="code.js" />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Network error')).toBeInTheDocument();
-    });
+    expect(
+      await screen.findByText('Preview not available: the file could not be loaded.')
+    ).toBeInTheDocument();
   });
 
   it('renders copy button', async () => {

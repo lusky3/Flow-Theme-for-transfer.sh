@@ -1,9 +1,48 @@
 import type { DownloadConfig } from '../types/config';
 
-export type PreviewKind = 'image' | 'video' | 'audio' | 'markdown' | 'code' | 'generic';
+export type PreviewKind =
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'markdown'
+  | 'code'
+  | 'table'
+  | 'notebook'
+  | 'pdf'
+  | 'photo'
+  | 'word'
+  | 'sheet'
+  | 'font'
+  | 'model'
+  | 'archive'
+  | 'generic';
+
+/** A notebook holds its images inside the file, so it may be larger than other text. */
+export const MAX_NOTEBOOK_BYTES = 10 * 1024 * 1024;
 
 /** Text previews are fetched into the page, so cap the size. */
 export const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
+
+/** A PDF is loaded into the page and drawn by a script, so cap the size. */
+export const MAX_PDF_PREVIEW_BYTES = 25 * 1024 * 1024;
+
+/** An iPhone photo or a TIFF is read whole and decoded in the page, so cap the size. */
+export const MAX_PHOTO_BYTES = 30 * 1024 * 1024;
+
+/** A Word or Excel file is read whole, unpacked and turned into HTML or a table in a worker, so cap the size. */
+export const MAX_OFFICE_BYTES = 10 * 1024 * 1024;
+
+/** A font is read whole and given to the browser to load, so cap the size. */
+export const MAX_FONT_BYTES = 10 * 1024 * 1024;
+
+/** A 3D model is read whole and parsed in a worker, so cap the size (and, for the viewer, the triangles). */
+export const MAX_MODEL_BYTES = 25 * 1024 * 1024;
+
+/**
+ * A file with a download limit is listed from one whole GET, so only a small archive is offered.
+ * An unlimited one is read in parts and has no cap.
+ */
+export const MAX_LIMITED_ARCHIVE_BYTES = 25 * 1024 * 1024;
 
 const words = (list: string) => new Set(list.split(/\s+/).filter(Boolean));
 
@@ -21,7 +60,7 @@ const CODE_EXTENSIONS = words(`
   tf tfvars hcl proto graphql gql sol tex sty cls bib srt vtt ass ssa sub adoc asciidoc rst org
   textile nix tsv gitignore gitattributes gitmodules dockerignore npmignore editorconfig npmrc
   nvmrc prettierrc eslintrc babelrc browserslistrc bashrc zshrc profile bash_profile zprofile
-  inputrc vimrc gemfile rakefile procfile vagrantfile justfile brewfile podfile cartfile
+  gltf inputrc vimrc gemfile rakefile procfile vagrantfile justfile brewfile podfile cartfile
   lock sum mod ignore
 `);
 
@@ -32,6 +71,11 @@ const BINARY_EXTENSIONS = words(`
   pages numbers key epub mobi woff woff2 ttf otf eot sqlite sqlite3 db mdb accdb psd ai sketch blend
   fbx stl glb torrent pak vmdk vdi qcow2 pcap
 `);
+
+/** ZIP files under other names: the listing reads the central directory. */
+const ZIP_EXTENSIONS = words('zip jar apk war xpi whl cbz');
+/** TAR, gzipped TAR and plain gzip files. */
+const TAR_EXTENSIONS = words('tar tgz gz');
 
 const IMAGE_EXTENSIONS = words(
   'png jpg jpeg jpe jfif gif webp avif bmp ico cur svg tif tiff heic heif jxl psd'
@@ -93,6 +137,63 @@ function isUntrusted(type: string): boolean {
   return UNKNOWN_TYPES.has(type) || MISLEADING_TYPES.has(type);
 }
 
+const PHOTO_EXTENSIONS = words('heic heif tif tiff');
+const PHOTO_TYPES = words(
+  'image/heic image/heif image/heic-sequence image/heif-sequence image/tiff image/tif image/x-tiff'
+);
+
+/** An iPhone photo (HEIC, HEIF) or a TIFF, by type, or by name when the type is empty, generic or an image type. */
+function isPhoto(type: string, ext: string): boolean {
+  if (PHOTO_TYPES.has(type)) return true;
+  return PHOTO_EXTENSIONS.has(ext) && (isUntrusted(type) || type.startsWith('image/'));
+}
+
+const WORD_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const SHEET_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** Types a host gives a `.docx` or `.xlsx` when it has no better one. */
+const ZIP_TYPES = words('application/zip application/x-zip-compressed');
+/** Older and macro enabled formats, which are never previewed, whatever type the server gives them. */
+const OTHER_OFFICE_EXTENSIONS = words(
+  'doc dot docm dotx dotm xls xlt xlsm xlsb xltx xltm xla ppt pptx odt ods'
+);
+
+/** A Word (`docx`) or Excel (`xlsx`) file, by type, or by name when the type is empty, generic or a ZIP. */
+function officeKind(type: string, ext: string): PreviewKind | null {
+  if (OTHER_OFFICE_EXTENSIONS.has(ext)) return null;
+  if (type === WORD_TYPE) return 'word';
+  if (type === SHEET_TYPE) return 'sheet';
+  if (!(isUntrusted(type) || ZIP_TYPES.has(type))) return null;
+  if (ext === 'docx') return 'word';
+  return ext === 'xlsx' ? 'sheet' : null;
+}
+
+const FONT_EXTENSIONS = words('ttf otf woff woff2');
+const MODEL_EXTENSIONS = words('stl obj glb');
+/** Types a host gives a 3D model, besides the `model/` ones: `.obj` is often `application/x-tgif`. */
+const MODEL_TYPES = words(
+  'application/sla application/vnd.ms-pki.stl application/x-stl application/x-tgif application/wavefront-obj application/x-wavefront-obj'
+);
+
+/** True for a type that names a font: `font/woff2`, `application/x-font-ttf`, `application/font-woff2`, `application/vnd.ms-opentype`. */
+const isFontType = (type: string): boolean =>
+  type.startsWith('font/') || type.includes('font-') || type.endsWith('opentype');
+
+/** Hosts list `.otf` as an OpenDocument formula template, which is far rarer than an OpenType font. */
+const OTF_AS_FORMULA = 'application/vnd.oasis.opendocument.formula-template';
+
+/** A font (`ttf`, `otf`, `woff`, `woff2`), by type, or by name when the type is empty, generic or a wrong one for `.otf`. */
+function isFont(type: string, ext: string): boolean {
+  if (isFontType(type)) return true;
+  if (ext === 'otf' && type === OTF_AS_FORMULA) return true;
+  return FONT_EXTENSIONS.has(ext) && isUntrusted(type);
+}
+
+/** A 3D model (`stl`, `obj`, `glb`), by name when the type is empty, generic or a model type; `.gltf` stays JSON source. */
+function isModel(type: string, ext: string): boolean {
+  if (!MODEL_EXTENSIONS.has(ext)) return false;
+  return isUntrusted(type) || type.startsWith('model/') || MODEL_TYPES.has(type);
+}
+
 function nameMediaKind(ext: string): PreviewKind | null {
   if (IMAGE_EXTENSIONS.has(ext)) return 'image';
   if (VIDEO_EXTENSIONS.has(ext)) return 'video';
@@ -111,6 +212,25 @@ function typeMediaKind(type: string): PreviewKind | null {
   if (type.startsWith('video/')) return 'video';
   if (type.startsWith('audio/')) return 'audio';
   return null;
+}
+
+/** A PDF, by type, or by name when the type is empty or generic. */
+function isPdf(type: string, ext: string): boolean {
+  if (isUntrusted(type)) return ext === 'pdf';
+  return type === 'application/pdf' || type === 'application/x-pdf';
+}
+
+/** How an archive is read: a ZIP from its end, a TAR or gzip file from its start. Null for any other name. */
+export function archiveFamily(filename: string): 'zip' | 'tar' | null {
+  const ext = getExtension(filename);
+  if (ZIP_EXTENSIONS.has(ext)) return 'zip';
+  return TAR_EXTENSIONS.has(ext) ? 'tar' : null;
+}
+
+/** CSV and TSV tables, and notebooks: recognised by file name, ahead of plain text. */
+function dataKind(ext: string): PreviewKind | null {
+  if (ext === 'csv' || ext === 'tsv') return 'table';
+  return ext === 'ipynb' ? 'notebook' : null;
 }
 
 function isMarkdown(type: string, ext: string): boolean {
@@ -142,6 +262,8 @@ function mediaKind(type: string, ext: string): PreviewKind | null {
 }
 
 function textKind(type: string, ext: string): PreviewKind {
+  const data = dataKind(ext);
+  if (data) return data;
   if (isMarkdown(type, ext)) return 'markdown';
   return isCode(type, ext) ? 'code' : 'generic';
 }
@@ -156,7 +278,15 @@ export function resolvePreviewKind(config: PreviewInput): PreviewKind {
   if (TS_EXTENSIONS.has(ext) && isTransportStreamType(type, ext)) {
     return transportStreamKind(config.contentLength);
   }
-  return mediaKind(type, ext) ?? textKind(type, ext);
+  if (isPhoto(type, ext)) return 'photo';
+  const office = officeKind(type, ext);
+  if (office) return office;
+  if (isFont(type, ext)) return 'font';
+  if (isModel(type, ext)) return 'model';
+  const media = mediaKind(type, ext);
+  if (media) return media;
+  if (isPdf(type, ext)) return 'pdf';
+  return archiveFamily(config.filename || '') ? 'archive' : textKind(type, ext);
 }
 
 /**

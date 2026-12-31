@@ -134,13 +134,13 @@ describe('previews on the real server', () => {
     await context.close();
   });
 
-  test('a TIFF shows the card with a reason and is not fetched again', async () => {
+  test('a damaged TIFF shows the card with a reason and is not fetched again', async () => {
     const tiff = Buffer.from([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00]);
     const { url } = await upload('scan.tiff', tiff, 'image/tiff');
     const { page, errors, context, fileRequests } = await newPage();
     await page.goto(`${SITE}${filePath(url)}`);
     await page
-      .getByText(/Preview not available: the browser could not load or show this image/)
+      .getByText(/Preview not available: the file is damaged or is not a HEIC or TIFF photo/)
       .waitFor({
         timeout: 15000,
       });

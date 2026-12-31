@@ -4,13 +4,20 @@ import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { SniffedPreview } from '../components/previews/SniffedPreview';
 import { PreviewViewer } from '../components/previews/PreviewViewer';
-import { isMultiRequest, overCap } from '../components/previews/registry';
+import {
+  isMultiRequest,
+  overCap,
+  overLimitedCap,
+  previewCap,
+} from '../components/previews/registry';
+import { GenericPreview } from '../components/previews/GenericPreview';
 import { getConfig, type DownloadConfig } from '../types/config';
 import { useTheme } from '../hooks/useTheme';
 import { useDownloadLimits } from '../hooks/useDownloadLimits';
 import { PreviewLoading } from '../components/previews/PreviewContainer';
 import { copyText } from '../lib/clipboard';
 import { DecryptPanel, type Decrypted } from '../components/DecryptPanel';
+import { formatBytes } from '../lib/format';
 import { hasEncryptedHint } from '../lib/password';
 import {
   resolvePreviewKind,
@@ -22,14 +29,6 @@ import {
   toDirectDownloadUrl,
 } from '../lib/preview';
 
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 Bytes';
-  const k = 1024;
-  const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return Number.parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-}
-
 /** Time for the server to count a download before the limits are read again. */
 const REFRESH_DELAY_MS = 1500;
 
@@ -38,14 +37,14 @@ type Encrypted = 'unknown' | 'yes' | 'no';
 const RASTER_IMAGES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
 
 /** Raster extensions, for a decrypted image whose stored type says nothing. Never SVG. */
-const RASTER_BY_EXTENSION: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  avif: 'image/avif',
-};
+const RASTER_BY_EXTENSION = new Map([
+  ['png', 'image/png'],
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['gif', 'image/gif'],
+  ['webp', 'image/webp'],
+  ['avif', 'image/avif'],
+]);
 
 const UNSTORED_TYPES = new Set(['', 'application/octet-stream']);
 
@@ -61,7 +60,7 @@ interface DecryptedViewProps {
  */
 /** The raster image type for a file name, only when the stored type is empty or generic. */
 function rasterByName(type: string, ext: string): string | undefined {
-  return UNSTORED_TYPES.has(type) ? RASTER_BY_EXTENSION[ext] : undefined;
+  return UNSTORED_TYPES.has(type) ? RASTER_BY_EXTENSION.get(ext) : undefined;
 }
 
 /** What may be shown for a decrypted file: never SVG, only raster images, and text only up to the cap. */
@@ -98,7 +97,15 @@ function DecryptedView({ decrypted, filename }: DecryptedViewProps) {
     [url]
   );
 
-  return <PreviewViewer kind={shown} url={url} filename={filename} contentType={type} />;
+  return (
+    <PreviewViewer
+      kind={shown}
+      url={url}
+      filename={filename}
+      contentType={type}
+      size={decrypted.blob.size}
+    />
+  );
 }
 
 interface PreviewPlan {
@@ -294,11 +301,13 @@ export function DownloadPage() {
 
     if (tooLarge) {
       let sizeLabel = formatBytes(size);
-      let limitLabel = formatBytes(MAX_TEXT_PREVIEW_BYTES);
+      // tooLarge means the viewer has a cap.
+      const cap = previewCap(kind) as number;
+      let limitLabel = formatBytes(cap);
       if (sizeLabel === limitLabel) {
         // Rounding hid the difference ("1 MB, limit 1 MB"): show exact bytes.
         sizeLabel = `${size.toLocaleString('en-US')} bytes`;
-        limitLabel = `${MAX_TEXT_PREVIEW_BYTES.toLocaleString('en-US')} bytes`;
+        limitLabel = `${cap.toLocaleString('en-US')} bytes`;
       }
       return (
         <output className="bg-gray-100 dark:bg-gray-900 rounded-lg p-8 text-center text-gray-600 dark:text-gray-400">
@@ -315,6 +324,15 @@ export function DownloadPage() {
     // Every preview below makes at least one GET, which counts as a download.
     if (!gone) {
       if (fetchesFile && limits.status === 'checking') return <PreviewLoading />;
+      if (fetchesFile && limits.status !== 'unlimited' && overLimitedCap(kind, size)) {
+        return (
+          <GenericPreview
+            filename={config.filename}
+            contentType={config.contentType}
+            reason="this file has a download limit and is too large to preview (over 25 MB)."
+          />
+        );
+      }
       if (fetchesFile && limits.status !== 'unlimited' && !previewApproved) {
         return renderLimitedNotice(kind);
       }
@@ -337,6 +355,8 @@ export function DownloadPage() {
         url={downloadUrl}
         filename={config.filename}
         contentType={config.contentType}
+        size={size}
+        limited={limits.status !== 'unlimited'}
         onPgp={markEncrypted}
         onGone={refresh}
       />

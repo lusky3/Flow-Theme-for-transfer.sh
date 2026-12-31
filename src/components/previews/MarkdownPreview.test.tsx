@@ -9,7 +9,7 @@ describe('MarkdownPreview', () => {
 
   it('shows loading state initially', () => {
     vi.spyOn(global, 'fetch').mockImplementation(() => new Promise(() => {}));
-    render(<MarkdownPreview url="https://example.com/readme.md" />);
+    render(<MarkdownPreview url="https://example.com/readme.md" filename="readme.md" />);
     expect(screen.getByText('Loading...')).toBeInTheDocument();
   });
 
@@ -19,33 +19,44 @@ describe('MarkdownPreview', () => {
       text: () => Promise.resolve('# Hello World'),
     } as Response);
 
-    render(<MarkdownPreview url="https://example.com/readme.md" />);
+    render(<MarkdownPreview url="https://example.com/readme.md" filename="readme.md" />);
 
     await waitFor(() => {
       expect(screen.getByText('Hello World')).toBeInTheDocument();
     });
   });
 
-  it('shows error when fetch fails', async () => {
-    vi.spyOn(global, 'fetch').mockResolvedValue({
-      ok: false,
-    } as Response);
-
-    render(<MarkdownPreview url="https://example.com/readme.md" />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Failed to load file')).toBeInTheDocument();
-    });
+  it.each([404, 410])('says the file is gone on a %i and calls onGone', async (status) => {
+    vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status } as Response);
+    const onGone = vi.fn();
+    render(
+      <MarkdownPreview url="https://example.com/readme.md" filename="readme.md" onGone={onGone} />
+    );
+    expect(
+      await screen.findByText('Preview not available: this file is no longer available.')
+    ).toBeInTheDocument();
+    expect(onGone).toHaveBeenCalledTimes(1);
   });
 
-  it('shows error on network failure', async () => {
+  it('says the file could not be loaded on a 500, and sends one GET', async () => {
+    const spy = vi.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status: 500 } as Response);
+    const onGone = vi.fn();
+    render(
+      <MarkdownPreview url="https://example.com/readme.md" filename="readme.md" onGone={onGone} />
+    );
+    expect(
+      await screen.findByText('Preview not available: the file could not be loaded.')
+    ).toBeInTheDocument();
+    expect(onGone).not.toHaveBeenCalled();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the file could not be loaded when there is no answer', async () => {
     vi.spyOn(global, 'fetch').mockRejectedValue(new Error('Network error'));
-
-    render(<MarkdownPreview url="https://example.com/readme.md" />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Network error')).toBeInTheDocument();
-    });
+    render(<MarkdownPreview url="https://example.com/readme.md" filename="readme.md" />);
+    expect(
+      await screen.findByText('Preview not available: the file could not be loaded.')
+    ).toBeInTheDocument();
   });
 
   it('parses bold text', async () => {
@@ -54,7 +65,9 @@ describe('MarkdownPreview', () => {
       text: () => Promise.resolve('**bold text**'),
     } as Response);
 
-    const { container } = render(<MarkdownPreview url="https://example.com/readme.md" />);
+    const { container } = render(
+      <MarkdownPreview url="https://example.com/readme.md" filename="readme.md" />
+    );
 
     await waitFor(() => {
       expect(container.querySelector('strong')).toHaveTextContent('bold text');
@@ -67,7 +80,9 @@ describe('MarkdownPreview', () => {
       text: () => Promise.resolve('*italic text*'),
     } as Response);
 
-    const { container } = render(<MarkdownPreview url="https://example.com/readme.md" />);
+    const { container } = render(
+      <MarkdownPreview url="https://example.com/readme.md" filename="readme.md" />
+    );
 
     await waitFor(() => {
       expect(container.querySelector('em')).toHaveTextContent('italic text');
@@ -80,7 +95,9 @@ describe('MarkdownPreview', () => {
       text: () => Promise.resolve('Use `npm install`'),
     } as Response);
 
-    const { container } = render(<MarkdownPreview url="https://example.com/readme.md" />);
+    const { container } = render(
+      <MarkdownPreview url="https://example.com/readme.md" filename="readme.md" />
+    );
 
     await waitFor(() => {
       expect(container.querySelector('code')).toHaveTextContent('npm install');
@@ -93,7 +110,7 @@ describe('MarkdownPreview', () => {
       text: () => Promise.resolve('[GitHub](https://github.com)'),
     } as Response);
 
-    render(<MarkdownPreview url="https://example.com/readme.md" />);
+    render(<MarkdownPreview url="https://example.com/readme.md" filename="readme.md" />);
 
     await waitFor(() => {
       const link = screen.getByText('GitHub');
@@ -106,7 +123,9 @@ describe('MarkdownPreview', () => {
       ok: true,
       text: () => Promise.resolve(md),
     } as Response);
-    const { container } = render(<MarkdownPreview url="https://example.com/readme.md" />);
+    const { container } = render(
+      <MarkdownPreview url="https://example.com/readme.md" filename="readme.md" />
+    );
     await waitFor(() => expect(container.querySelector('article')).not.toBeNull());
     return container.querySelector('article') as HTMLElement;
   }

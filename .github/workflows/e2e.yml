@@ -107,3 +107,14 @@ jobs:
           curl -fsS -H 'Accept: text/html' "$url" | grep -q "__CONFIG__"
           js=$(curl -fsS -H 'Accept: text/html' http://127.0.0.1:18081/ | grep -o '/scripts/[^"]*\.js' | head -1)
           curl -fsS -o /dev/null "http://127.0.0.1:18081$js"
+          # the HEIC decoder and its licence ship as files of their own, and the WASM has its own type
+          for f in libheif.js libheif.wasm LICENSE LICENSE-libheif NOTICE.txt; do
+            curl -fsS -o /dev/null "http://127.0.0.1:18081/scripts/libheif/$f"
+          done
+          curl -fsS -D - -o /dev/null http://127.0.0.1:18081/scripts/libheif/libheif.wasm | grep -i '^content-type: application/wasm'
+          # the Word reader (mammoth) ships its licences next to it
+          curl -fsS http://127.0.0.1:18081/scripts/office/LICENSES.txt | grep -q "mammoth"
+          curl -fsS http://127.0.0.1:18081/scripts/office/LICENSES.txt | grep -q "BSD-2-Clause"
+          # the 3D viewer (three.js) ships its licence next to it
+          curl -fsS http://127.0.0.1:18081/scripts/model/LICENSE.txt | grep -q "three.js"
+          curl -fsS http://127.0.0.1:18081/scripts/model/LICENSE.txt | grep -q "Permission is hereby granted"

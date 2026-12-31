@@ -1,4 +1,8 @@
 import '@testing-library/jest-dom/vitest';
+import { configure } from '@testing-library/react';
+
+// a full run is slow on a busy host: wait for a state for longer, never for a fixed time
+configure({ asyncUtilTimeout: 4000 });
 
 // Mock window.__CONFIG__ for tests
 window.__CONFIG__ = {

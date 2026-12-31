@@ -17,6 +17,15 @@ vi.mock('./registry', () => {
     video: { ...never, load: () => Promise.resolve({ default: () => <p>video viewer</p> }) },
     code: never,
     markdown: never,
+    table: { ...never, load: () => Promise.resolve({ default: () => <p>table viewer</p> }) },
+    photo: { ...never, load: () => Promise.resolve({ default: () => <p>photo viewer</p> }) },
+    notebook: { ...never, load: () => Promise.resolve({ default: () => <p>notebook viewer</p> }) },
+    archive: { ...never, load: () => Promise.resolve({ default: () => <p>archive viewer</p> }) },
+    pdf: { ...never, load: () => Promise.resolve({ default: () => <p>pdf viewer</p> }) },
+    word: { ...never, load: () => Promise.resolve({ default: () => <p>word viewer</p> }) },
+    sheet: { ...never, load: () => Promise.resolve({ default: () => <p>sheet viewer</p> }) },
+    font: { ...never, load: () => Promise.resolve({ default: () => <p>font viewer</p> }) },
+    model: { ...never, load: () => Promise.resolve({ default: () => <p>model viewer</p> }) },
   };
   return {
     VIEWERS,
@@ -40,6 +49,41 @@ describe('PreviewViewer', () => {
     render(<PreviewViewer kind="video" {...props} />);
     expect(screen.getByText('Loading...')).toBeInTheDocument();
     expect(await screen.findByText('video viewer')).toBeInTheDocument();
+  });
+
+  it('shows the PDF viewer for a pdf', async () => {
+    render(<PreviewViewer kind="pdf" {...props} />);
+    expect(await screen.findByText('pdf viewer')).toBeInTheDocument();
+  });
+
+  it('shows the font and the 3D model viewers', async () => {
+    render(<PreviewViewer kind="font" {...props} />);
+    expect(await screen.findByText('font viewer')).toBeInTheDocument();
+    render(<PreviewViewer kind="model" {...props} />);
+    expect(await screen.findByText('model viewer')).toBeInTheDocument();
+  });
+
+  it('shows the archive viewer for an archive', async () => {
+    render(<PreviewViewer kind="archive" {...props} />);
+    expect(await screen.findByText('archive viewer')).toBeInTheDocument();
+  });
+
+  it('shows the table and notebook viewers', async () => {
+    const { unmount } = render(<PreviewViewer kind="table" {...props} />);
+    expect(await screen.findByText('table viewer')).toBeInTheDocument();
+    unmount();
+    render(<PreviewViewer kind="notebook" {...props} />);
+    expect(await screen.findByText('notebook viewer')).toBeInTheDocument();
+    render(<PreviewViewer kind="photo" {...props} />);
+    expect(await screen.findByText('photo viewer')).toBeInTheDocument();
+  });
+
+  it('shows the Word and Excel viewers', async () => {
+    const { unmount } = render(<PreviewViewer kind="word" {...props} />);
+    expect(await screen.findByText('word viewer')).toBeInTheDocument();
+    unmount();
+    render(<PreviewViewer kind="sheet" {...props} />);
+    expect(await screen.findByText('sheet viewer')).toBeInTheDocument();
   });
 
   it('shows the card when the viewer chunk fails to load', async () => {
