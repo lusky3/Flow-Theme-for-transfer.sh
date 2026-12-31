@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import {
   MAX_LIMITED_ARCHIVE_BYTES,
+  MAX_NOTEBOOK_BYTES,
   MAX_PDF_PREVIEW_BYTES,
   MAX_TEXT_PREVIEW_BYTES,
   type PreviewKind,
@@ -61,6 +62,16 @@ export const VIEWERS: Record<Exclude<PreviewKind, 'generic'>, ViewerSpec> = {
   markdown: {
     load: () => import('./MarkdownPreview').then((m) => ({ default: m.MarkdownPreview })),
     maxBytes: MAX_TEXT_PREVIEW_BYTES,
+    multiRequest: false,
+  },
+  table: {
+    load: () => import('./TablePreview').then((m) => ({ default: m.TablePreview })),
+    maxBytes: MAX_TEXT_PREVIEW_BYTES,
+    multiRequest: false,
+  },
+  notebook: {
+    load: () => import('./NotebookPreview').then((m) => ({ default: m.NotebookPreview })),
+    maxBytes: MAX_NOTEBOOK_BYTES,
     multiRequest: false,
   },
   pdf: {

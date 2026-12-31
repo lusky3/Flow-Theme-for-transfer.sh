@@ -338,6 +338,9 @@ describe('ZIP edge cases', () => {
   const list = (bytes: Uint8Array) => listZip(memorySource(bytes), DEFAULT_LIMITS);
 
   it('refuses a directory that points outside the file, or is damaged', async () => {
+    await expect(list(endRecord({ entries: 0, size: 0, offset: 5000 }))).rejects.toThrow(
+      /outside the file/
+    );
     await expect(list(endRecord({ entries: 1, size: 100, offset: 5000 }))).rejects.toThrow(
       /outside the file/
     );

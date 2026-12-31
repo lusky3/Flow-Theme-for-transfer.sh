@@ -14,10 +14,19 @@ interface MarkdownPreviewProps {
 }
 
 /** Quotes inside an attribute value would end it early. */
-const quote = (v: string) => v.replaceAll('"', '&quot;');
+export const quote = (v: string) => v.replaceAll('"', '&quot;');
+
+/**
+ * Turns the HTML-escaped alt text and address of an image into its HTML. A notebook uses this to
+ * show a remote image as a link, which a page must not load by itself.
+ */
+export type ImageRenderer = (alt: string, src: string) => string;
+
+const plainImage: ImageRenderer = (alt, src) =>
+  `<img src="${quote(src)}" alt="${quote(alt)}" class="max-w-full rounded-lg my-4" />`;
 
 // Simple markdown parser - handles basic formatting
-function parseMarkdown(md: string): string {
+export function parseMarkdown(md: string, image: ImageRenderer = plainImage): string {
   // Code is lifted out first so later rules (inline code, emphasis, links)
   // cannot touch what is inside it, and restored at the end.
   const stash: string[] = [];
@@ -50,9 +59,7 @@ function parseMarkdown(md: string): string {
     // Images (must come before links)
     .replaceAll(/!\[([^\]]{0,500})\]\(([^)\s]{1,2000})\)/g, (m, alt: string, src: string) =>
       // A stashed code span is not an address: leave the text as it is.
-      src.includes('\uE000')
-        ? m
-        : `<img src="${quote(src)}" alt="${quote(alt)}" class="max-w-full rounded-lg my-4" />`
+      src.includes('\uE000') ? m : image(alt, src)
     )
     // Links
     .replaceAll(/\[([^\]]{1,500})\]\(([^)\s]{1,2000})\)/g, (m, label: string, href: string) =>

@@ -9,6 +9,8 @@ const VideoViewer = lazy(VIEWERS.video.load);
 const AudioViewer = lazy(VIEWERS.audio.load);
 const CodeViewer = lazy(VIEWERS.code.load);
 const MarkdownViewer = lazy(VIEWERS.markdown.load);
+const TableViewer = lazy(VIEWERS.table.load);
+const NotebookViewer = lazy(VIEWERS.notebook.load);
 const PdfViewer = lazy(VIEWERS.pdf.load);
 const ArchiveViewer = lazy(VIEWERS.archive.load);
 
@@ -47,6 +49,10 @@ function Viewer({ kind, ...props }: PreviewViewerProps) {
       return <CodeViewer {...props} />;
     case 'markdown':
       return <MarkdownViewer {...props} />;
+    case 'table':
+      return <TableViewer {...props} />;
+    case 'notebook':
+      return <NotebookViewer {...props} />;
     case 'pdf':
       return <PdfViewer {...props} />;
     case 'archive':

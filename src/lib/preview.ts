@@ -1,7 +1,19 @@
 import type { DownloadConfig } from '../types/config';
 
 export type PreviewKind =
-  'image' | 'video' | 'audio' | 'markdown' | 'code' | 'pdf' | 'archive' | 'generic';
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'markdown'
+  | 'code'
+  | 'table'
+  | 'notebook'
+  | 'pdf'
+  | 'archive'
+  | 'generic';
+
+/** A notebook holds its images inside the file, so it may be larger than other text. */
+export const MAX_NOTEBOOK_BYTES = 10 * 1024 * 1024;
 
 /** Text previews are fetched into the page, so cap the size. */
 export const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
@@ -141,6 +153,12 @@ export function archiveFamily(filename: string): 'zip' | 'tar' | null {
   return TAR_EXTENSIONS.has(ext) ? 'tar' : null;
 }
 
+/** CSV and TSV tables, and notebooks: recognised by file name, ahead of plain text. */
+function dataKind(ext: string): PreviewKind | null {
+  if (ext === 'csv' || ext === 'tsv') return 'table';
+  return ext === 'ipynb' ? 'notebook' : null;
+}
+
 function isMarkdown(type: string, ext: string): boolean {
   return type === 'text/markdown' || type === 'text/x-markdown' || ['md', 'markdown'].includes(ext);
 }
@@ -170,6 +188,8 @@ function mediaKind(type: string, ext: string): PreviewKind | null {
 }
 
 function textKind(type: string, ext: string): PreviewKind {
+  const data = dataKind(ext);
+  if (data) return data;
   if (isMarkdown(type, ext)) return 'markdown';
   return isCode(type, ext) ? 'code' : 'generic';
 }

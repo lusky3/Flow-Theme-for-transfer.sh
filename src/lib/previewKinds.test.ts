@@ -53,7 +53,9 @@ describe('kind from file name when the server sends no type', () => {
     ['photo.heic', '', 'image'],
     ['photo.jxl', '', 'image'],
     ['scan.tiff', '', 'image'],
-    ['table.tsv', '', 'code'],
+    ['table.tsv', '', 'table'],
+    ['table.csv', '', 'table'],
+    ['Table.CSV', 'text/csv', 'table'],
     ['notes.md', '', 'markdown'],
     ['clip.MOV', 'application/octet-stream', 'video'],
     ['clip.mov', 'binary/octet-stream', 'video'],
@@ -63,7 +65,7 @@ describe('kind from file name when the server sends no type', () => {
 describe('kind for the official Docker image type list', () => {
   // The image knows few types, so these arrive empty and need their name.
   check([
-    ['book.ipynb', '', 'code'],
+    ['book.ipynb', '', 'notebook'],
     ['track.gpx', '', 'code'],
     ['paper.tex', '', 'code'],
     ['build.gradle', '', 'code'],
