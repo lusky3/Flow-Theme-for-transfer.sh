@@ -8,6 +8,11 @@ export const MAX_PARTS = 5000;
 export const MAX_DOC_CHARS = 300_000;
 /** Most elements of a Word document that are put on the page, whatever the text. */
 export const MAX_DOC_ELEMENTS = 20_000;
+/**
+ * Most XML elements of a Word document that are read. Reading takes time for each, and a small file can
+ * hold millions, so the rest of a larger one is left out before anything reads it.
+ */
+export const MAX_DOC_XML_ELEMENTS = 200_000;
 /** Most pictures of a Word document that are shown, and the most bytes of them together. */
 export const MAX_DOC_IMAGES = 50;
 export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;

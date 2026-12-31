@@ -2,6 +2,7 @@ import mammoth from 'mammoth';
 import {
   MAX_DOC_CHARS,
   MAX_DOC_ELEMENTS,
+  MAX_DOC_XML_ELEMENTS,
   MAX_DOC_IMAGES,
   MAX_IMAGE_BYTES,
   failureCode,
@@ -9,6 +10,8 @@ import {
 } from './office';
 import { cutHtml } from './htmlCut';
 import { openPackage, storeZip } from './package';
+import { xmlText } from './xml';
+import { cutXml } from './xmlCut';
 
 export interface WordResult {
   /** HTML that still has to be cleaned before it is put on the page. */
@@ -50,6 +53,20 @@ function pictureConverter(counter: { skipped: number }) {
   });
 }
 
+const MAIN_PART = 'word/document.xml';
+/** Bytes below which the text of the document is not looked at for its number of elements. */
+const SMALL_PART = 1024 * 1024;
+
+/** Cuts the document itself when it has more elements than are read, and says whether it did. */
+function limitDocument(parts: Map<string, Uint8Array>): boolean {
+  const data = parts.get(MAIN_PART);
+  // UTF-16 stays as it is: a new UTF-8 text would contradict its declaration
+  if (!data || data.length < SMALL_PART || data[0] === 0xff || data[0] === 0xfe) return false;
+  const { xml, cut } = cutXml(xmlText(data), MAX_DOC_XML_ELEMENTS);
+  if (cut) parts.set(MAIN_PART, new TextEncoder().encode(xml));
+  return cut;
+}
+
 /**
  * Turns a `.docx` into simple HTML. The file is unpacked and checked first, and mammoth is given a
  * new ZIP of only what was checked; embedded style maps are ignored, linked files cannot be opened,
@@ -58,6 +75,7 @@ function pictureConverter(counter: { skipped: number }) {
 export async function convertWord(bytes: Uint8Array): Promise<WordReply> {
   try {
     const parts = await openPackage(bytes, 'word', isWordPart);
+    const cutEarly = limitDocument(parts);
     const zip = storeZip(parts);
     const counter = { skipped: 0 };
     const result = await mammoth.convertToHtml(
@@ -68,8 +86,15 @@ export async function convertWord(bytes: Uint8Array): Promise<WordReply> {
         externalFileAccess: false,
       }
     );
-    const { html, cut, chars, byElements } = cutHtml(result.value, MAX_DOC_CHARS, MAX_DOC_ELEMENTS);
-    return { ok: true, html, cut, chars, byElements, skippedImages: counter.skipped };
+    const shown = cutHtml(result.value, MAX_DOC_CHARS, MAX_DOC_ELEMENTS);
+    return {
+      ok: true,
+      html: shown.html,
+      cut: shown.cut || cutEarly,
+      chars: shown.chars,
+      byElements: shown.byElements || (cutEarly && !shown.cut),
+      skippedImages: counter.skipped,
+    };
   } catch (error) {
     return { ok: false, code: failureCode(error) };
   }
