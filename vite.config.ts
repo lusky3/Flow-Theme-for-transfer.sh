@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
@@ -55,7 +55,25 @@ const __dirname = import.meta.dirname;
 // files only from /scripts/, /styles/, /images/, /fonts/ and /ico/, so they go to scripts/pdfjs/.
 // The worker is a module with a .js name so that any server types it as JavaScript.
 const PDFJS_DIR = resolve(__dirname, 'node_modules/pdfjs-dist');
-const PDFJS_FOLDERS = ['cmaps', 'standard_fonts', 'wasm', 'iccs'];
+const PDFJS_FOLDERS = ['cmaps', 'standard_fonts', 'iccs'];
+
+/**
+ * The WebAssembly decoders (JPEG 2000, JBIG2, colour management) and their licences, listed by name
+ * so that an update of PDF.js cannot add a file unnoticed. Left out on purpose: `quickjs-eval.*`
+ * (the PDF JavaScript engine, only used by a scripting sandbox that is not shipped, with its two
+ * licences) and the `*_nowasm_fallback.js` scripts (every supported browser has WebAssembly).
+ */
+const PDFJS_WASM_FILES = [
+  'jbig2.wasm',
+  'openjpeg.wasm',
+  'qcms_bg.wasm',
+  'LICENSE_JBIG2',
+  'LICENSE_OPENJPEG',
+  'LICENSE_PDFJS_JBIG2',
+  'LICENSE_PDFJS_OPENJPEG',
+  'LICENSE_PDFJS_QCMS',
+  'LICENSE_QCMS',
+];
 
 function* filesIn(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {
@@ -63,6 +81,21 @@ function* filesIn(dir: string): Generator<string> {
     if (statSync(path).isDirectory()) yield* filesIn(path);
     else yield path;
   }
+}
+
+/** The files to copy, as paths inside PDF.js. A listed file that is missing fails the build. */
+function pdfjsFiles(): string[] {
+  const files = PDFJS_FOLDERS.flatMap((folder) => [...filesIn(join(PDFJS_DIR, folder))]);
+  for (const name of PDFJS_WASM_FILES) {
+    const path = join(PDFJS_DIR, 'wasm', name);
+    if (!existsSync(path)) {
+      throw new Error(
+        `PDF.js file missing: wasm/${name} (update PDFJS_WASM_FILES in vite.config.ts)`
+      );
+    }
+    files.push(path);
+  }
+  return files;
 }
 
 function pdfjsAssets(): Plugin {
@@ -74,10 +107,8 @@ function pdfjsAssets(): Plugin {
       };
       emit('scripts/pdfjs/pdf.worker.min.js', join(PDFJS_DIR, 'legacy/build/pdf.worker.min.mjs'));
       emit('scripts/pdfjs/LICENSE', join(PDFJS_DIR, 'LICENSE'));
-      for (const folder of PDFJS_FOLDERS) {
-        for (const path of filesIn(join(PDFJS_DIR, folder))) {
-          emit(`scripts/pdfjs/${path.slice(PDFJS_DIR.length + 1)}`, path);
-        }
+      for (const path of pdfjsFiles()) {
+        emit(`scripts/pdfjs/${path.slice(PDFJS_DIR.length + 1)}`, path);
       }
     },
   };
