@@ -145,18 +145,24 @@ function countPages(reader: Reader, first: IfdEntries, start: number): number {
   return pages;
 }
 
+/** The stored orientation, 1 when there is none or it is not one of the eight. */
+function orientationOf(values: ReadonlyMap<number, number>): number {
+  const turn = values.get(274) ?? 1;
+  return turn >= 1 && turn <= 8 ? turn : 1;
+}
+
 /** The size, orientation and number of pages of a TIFF, from its directories only. */
 export function readTiffHeader(bytes: Uint8Array): PhotoHeader | null {
   if (!isTiff(bytes)) return null;
   const reader = new Reader(bytes, bytes[0] === 0x49);
   const start = reader.u32(4);
   const first = readIfd(reader, start);
-  const width = first?.values.get(256) ?? 0;
-  const height = first?.values.get(257) ?? 0;
-  if (!first || width === 0 || height === 0) return null;
-  const turn = first.values.get(274) ?? 1;
-  const orientation = turn >= 1 && turn <= 8 ? turn : 1;
-  return { width, height, orientation, pages: countPages(reader, first, start) };
+  if (!first) return null;
+  const width = first.values.get(256) ?? 0;
+  const height = first.values.get(257) ?? 0;
+  if (width === 0 || height === 0) return null;
+  const pages = countPages(reader, first, start);
+  return { width, height, orientation: orientationOf(first.values), pages };
 }
 
 interface Box {
@@ -185,24 +191,26 @@ function childOf(bytes: Uint8Array, reader: Reader, parent: Box, type: string, s
   return boxesIn(bytes, reader, parent.body + skip, parent.end).find((box) => box.type === type);
 }
 
-/** One property association: an index into the property list, 1 based, in the narrow or wide form. */
-const associationAt = (reader: Reader, at: number, wide: boolean): number =>
-  wide ? reader.u16(at) & 0x7fff : reader.u8(at) & 0x7f;
+/** The properties of one item, as indices into the property list (1 based). */
+function associationsAt(reader: Reader, at: number, count: number, wide: boolean): number[] {
+  const step = wide ? 2 : 1;
+  return Array.from({ length: count }, (_, j) => {
+    const value = wide ? reader.u16(at + j * step) & 0x7fff : reader.u8(at + j * step) & 0x7f;
+    return value;
+  });
+}
 
-/** The properties each item has, as indices into the property list (1 based), from an `ipma` box. */
+/** The properties each item has, from an `ipma` box. */
 function associationsOf(reader: Reader, ipma: Box, itemId: number): number[] {
-  const wideIds = reader.u8(ipma.body) >= 1;
+  const idSize = reader.u8(ipma.body) >= 1 ? 4 : 2;
   const wide = (reader.u8(ipma.body + 3) & 1) === 1;
   let at = ipma.body + 8;
   for (let i = reader.u32(ipma.body + 4); i > 0 && at < ipma.end; i--) {
-    const id = wideIds ? reader.u32(at) : reader.u16(at);
-    const count = reader.u8(at + (wideIds ? 4 : 2));
-    at += (wideIds ? 5 : 3) + count * (wide ? 2 : 1);
-    if (id !== itemId) continue;
-    const first = at - count * (wide ? 2 : 1);
-    return Array.from({ length: count }, (_, j) =>
-      associationAt(reader, first + j * (wide ? 2 : 1), wide)
-    );
+    const id = idSize === 4 ? reader.u32(at) : reader.u16(at);
+    const count = reader.u8(at + idSize);
+    at += idSize + 1;
+    if (id === itemId) return associationsAt(reader, at, count, wide);
+    at += count * (wide ? 2 : 1);
   }
   return [];
 }
