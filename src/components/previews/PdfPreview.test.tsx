@@ -8,7 +8,8 @@ const engine = vi.hoisted(() => ({
   disposed: vi.fn(),
 }));
 
-vi.mock('../../lib/pdfEngine', () => ({
+vi.mock('../../lib/pdfEngine', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/pdfEngine')>()),
   loadPdfjs: () => Promise.resolve({ getDocument: engine.getDocument }),
   documentOptions: (data: Uint8Array) => ({ data }),
 }));
