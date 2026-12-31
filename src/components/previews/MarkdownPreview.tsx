@@ -17,13 +17,14 @@ interface MarkdownPreviewProps {
 export const quote = (v: string) => v.replaceAll('"', '&quot;');
 
 /**
- * Turns the HTML-escaped alt text and address of an image into its HTML. A notebook uses this to
- * show a remote image as a link, which a page must not load by itself.
+ * Turns the HTML-escaped alt text and address of an image into its HTML. A notebook uses another one
+ * to show a remote image as a link, which a page must not load by itself.
  */
-export type ImageRenderer = (alt: string, src: string) => string;
+export function plainImage(alt: string, src: string): string {
+  return `<img src="${quote(src)}" alt="${quote(alt)}" class="max-w-full rounded-lg my-4" />`;
+}
 
-const plainImage: ImageRenderer = (alt, src) =>
-  `<img src="${quote(src)}" alt="${quote(alt)}" class="max-w-full rounded-lg my-4" />`;
+export type ImageRenderer = typeof plainImage;
 
 // Simple markdown parser - handles basic formatting
 export function parseMarkdown(md: string, image: ImageRenderer = plainImage): string {

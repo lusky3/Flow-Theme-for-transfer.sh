@@ -19,7 +19,7 @@ function Cell({ text }: { readonly text: string }) {
 }
 
 /** Cell `i` of a row, which may be shorter than the table is wide. */
-const cellAt = (row: readonly string[], i: number) => row[i] ?? '';
+const cellAt = (row: readonly string[], i: number) => row.at(i) ?? '';
 
 /**
  * Rows of text as a table with a header that stays in view while the body scrolls. It scrolls

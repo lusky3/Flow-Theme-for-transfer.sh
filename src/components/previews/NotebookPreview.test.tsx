@@ -151,8 +151,7 @@ describe('NotebookPreview', () => {
 
   it('names a link or a missing image by its address when the image has no description', () => {
     const html = notebookMarkdown('![](https://img.example/a.png) ![](local.png)', new Map());
-    const host = document.createElement('div');
-    host.innerHTML = html;
+    const host = new DOMParser().parseFromString(html, 'text/html').body;
     expect(host.textContent).toContain('Image: https://img.example/a.png');
     expect(host.textContent).toContain('image');
     expect(host.querySelector('img')).toBeNull();
@@ -164,8 +163,7 @@ describe('NotebookPreview', () => {
       `![a](attachment:pic.png) ![b](attachment:other.png) ![c](data:image/png;base64,${PNG}) ![d](data:image/svg+xml;base64,PHN2Zz4=) ![e](data:image/png;base64,$$$)`,
       attachments
     );
-    const host = document.createElement('div');
-    host.innerHTML = html;
+    const host = new DOMParser().parseFromString(html, 'text/html').body;
     expect([...host.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual([
       `data:image/png;base64,${PNG}`,
       `data:image/png;base64,${PNG}`,

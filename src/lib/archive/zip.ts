@@ -214,6 +214,17 @@ function startsDirectory(bytes: Uint8Array): boolean {
   return bytes.length >= 4 && view(bytes).getUint32(0, true) === ENTRY_SIG;
 }
 
+/** The directory bytes at `offset`, or null when they are not there (outside the file, or not a directory). */
+async function directoryAt(
+  source: ByteSource,
+  tail: Tail,
+  offset: number,
+  size: number
+): Promise<Uint8Array | null> {
+  const bytes = await readAt(source, tail, offset, size);
+  return bytes.length === size && startsDirectory(bytes) ? bytes : null;
+}
+
 /** The central directory, from where it is stated, or, with data in front of the archive, right before the end record. */
 async function readDirectory(
   source: ByteSource,
@@ -224,20 +235,15 @@ async function readDirectory(
   if (where.size > limits.maxDirectoryBytes) {
     throw new ArchiveLimitError('the list of files in this ZIP is too large to read here.');
   }
-  if (where.size === 0) {
-    if (where.offset > source.size) {
-      throw new ArchiveFormatError('the central directory is outside the file.');
-    }
-    return new Uint8Array(0);
-  }
-  const stated = await readAt(source, tail, where.offset, where.size);
-  if (startsDirectory(stated) && stated.length === where.size) return stated;
-  const found = await readAt(source, tail, where.end - where.size, where.size);
-  if (startsDirectory(found) && found.length === where.size) return found;
-  if (where.offset + where.size > source.size) {
-    throw new ArchiveFormatError('the central directory is outside the file.');
-  }
-  throw new ArchiveFormatError('the central directory is damaged.');
+  if (where.size === 0 && where.offset <= source.size) return new Uint8Array(0);
+  const found =
+    (await directoryAt(source, tail, where.offset, where.size)) ??
+    (await directoryAt(source, tail, where.end - where.size, where.size));
+  if (found) return found;
+  const outside = where.offset + where.size > source.size;
+  throw new ArchiveFormatError(
+    outside ? 'the central directory is outside the file.' : 'the central directory is damaged.'
+  );
 }
 
 /**

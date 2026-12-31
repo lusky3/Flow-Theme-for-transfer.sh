@@ -128,15 +128,14 @@ export function detectDelimiter(text: string, preferred: string): string {
   return chosen;
 }
 
-/**
- * Reads CSV, semicolon or tab separated text (quoted fields, doubled quotes, line breaks in quotes,
- * CRLF, a byte order mark). Only the first `MAX_ROWS` rows and `MAX_COLUMNS` columns are kept, the
- * rest is counted. Returns null when the text is not a table: it is empty, or a quote never ends.
- */
-export function parseTable(input: string, preferred = ','): TableData | null {
-  const text = input.startsWith('﻿') ? input.slice(1) : input;
-  const delimiter = detectDelimiter(text, preferred);
-  const records = new Records(text, delimiter);
+interface Collected {
+  readonly rows: string[][];
+  readonly totalRows: number;
+  readonly totalColumns: number;
+}
+
+/** Every row of the text, keeping the first ones; null when a quote never ends. */
+function collect(records: Records): Collected | null {
   const rows: string[][] = [];
   let totalRows = 0;
   let totalColumns = 0;
@@ -148,7 +147,19 @@ export function parseTable(input: string, preferred = ','): TableData | null {
     totalColumns = Math.max(totalColumns, row.length);
     if (rows.length < MAX_ROWS) rows.push(row.slice(0, MAX_COLUMNS));
   }
-  return totalRows === 0 ? null : { rows, totalRows, totalColumns, delimiter };
+  return { rows, totalRows, totalColumns };
+}
+
+/**
+ * Reads CSV, semicolon or tab separated text (quoted fields, doubled quotes, line breaks in quotes,
+ * CRLF, a byte order mark). Only the first `MAX_ROWS` rows and `MAX_COLUMNS` columns are kept, the
+ * rest is counted. Returns null when the text is not a table: it is empty, or a quote never ends.
+ */
+export function parseTable(input: string, preferred = ','): TableData | null {
+  const text = input.startsWith('\uFEFF') ? input.slice(1) : input;
+  const delimiter = detectDelimiter(text, preferred);
+  const found = collect(new Records(text, delimiter));
+  return found && found.totalRows > 0 ? { ...found, delimiter } : null;
 }
 
 /** A cell cut to `max` characters (not in the middle of a surrogate pair), with an ellipsis when it was cut. */

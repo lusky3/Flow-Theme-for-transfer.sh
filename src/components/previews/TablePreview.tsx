@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useLoadBody } from '../../hooks/useLoadBody';
 import { useReportPgp } from '../../hooks/useReportPgp';
 import { MAX_COLUMNS, MAX_ROWS, parseTable, type TableData } from '../../lib/table';
@@ -29,7 +29,7 @@ export function cutNote(table: TableData): string | null {
 
 interface SwitchProps {
   readonly view: View;
-  readonly onChange: (view: View) => void;
+  readonly onChange: Dispatch<SetStateAction<View>>;
 }
 
 const BUTTON =

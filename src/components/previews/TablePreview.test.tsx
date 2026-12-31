@@ -67,7 +67,7 @@ describe('TablePreview', () => {
     serve(`a\n${'x'.repeat(5000)}`);
     render(<TablePreview {...props} />);
     const cell = await screen.findByRole('cell');
-    expect(cell.textContent?.length).toBeLessThan(300);
+    expect(cell.textContent.length).toBeLessThan(300);
     expect(cell.querySelector('span')?.getAttribute('title')?.length).toBeGreaterThan(1000);
   });
 

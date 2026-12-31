@@ -48,15 +48,9 @@ function textOf(value: unknown): string {
 }
 
 /** Terminal colour and cursor codes (CSI), window titles (OSC) and any other escape character. */
-const ANSI = new RegExp(
-  [
-    String.raw`\u001B\[[0-?]*[ -/]*[@-~]`,
-    String.raw`\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)?`,
-    String.raw`\u001B[@-Z\\-_]`,
-    String.raw`\u001B`,
-  ].join('|'),
-  'g'
-);
+const ANSI =
+  // oxlint-disable-next-line no-control-regex
+  /\u001B\[[0-?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)?|\u001B[@-Z\\-_]|\u001B/g;
 
 /** True for NUL and the other control characters that are not a line break, a tab or a page break. */
 function isStray(char: string): boolean {

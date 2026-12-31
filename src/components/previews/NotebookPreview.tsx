@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import DOMPurify from 'dompurify';
+import DOMPurify, { type DOMPurify as Purifier } from 'dompurify';
 import { useLoadBody } from '../../hooks/useLoadBody';
 import { useReportPgp } from '../../hooks/useReportPgp';
 import { MAX_TEXT_PREVIEW_BYTES } from '../../lib/preview';
@@ -12,18 +12,32 @@ import {
 } from '../../lib/notebook';
 import { CodeBlock, CodeView } from './CodePreview';
 import { GenericPreview } from './GenericPreview';
-import { parseMarkdown, quote, type ImageRenderer } from './MarkdownPreview';
+import { parseMarkdown, plainImage, quote, type ImageRenderer } from './MarkdownPreview';
 import { PreviewContainer, PreviewLoading } from './PreviewContainer';
 import type { ViewerProps } from './registry';
 
 /** Only web and mail links, and the PNG or JPEG pictures that a notebook carries inside itself. */
 const NOTEBOOK_URIS = /^(?:https?:|mailto:|data:image\/(?:png|jpeg);base64,)/i;
 const EMBEDDED_IMAGE = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
-const WEB_ADDRESS = /^(?:https?:)?\/\//i;
 
 /** Undoes the escaping the Markdown reader did before it looked for images. */
 const unescape = (text: string) =>
   text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+
+/** True for an address on the web, with or without its scheme. */
+function isWebAddress(address: string): boolean {
+  const lower = address.toLowerCase();
+  return ['http://', 'https://', '//'].some((start) => lower.startsWith(start));
+}
+
+/** The picture an image address stands for: one attached to the cell, or PNG or JPEG data in the text. */
+function embeddedImage(address: string, attachments: ReadonlyMap<string, string>) {
+  if (address.startsWith('attachment:'))
+    return attachments.get(address.slice('attachment:'.length));
+  return EMBEDDED_IMAGE.test(address) ? address : undefined;
+}
+
+const LINK_CLASS = 'text-primary-600 dark:text-primary-400 hover:underline';
 
 /**
  * Images in a notebook: one attached to the cell, or stored in the text as PNG or JPEG data, is
@@ -32,23 +46,18 @@ const unescape = (text: string) =>
 function imagesFor(attachments: ReadonlyMap<string, string>): ImageRenderer {
   return (alt, src) => {
     const address = unescape(src);
-    const attached = address.startsWith('attachment:')
-      ? attachments.get(address.slice('attachment:'.length))
-      : undefined;
-    const shown = attached ?? (EMBEDDED_IMAGE.test(address) ? address : undefined);
-    if (shown) {
-      return `<img src="${quote(shown)}" alt="${quote(alt)}" class="max-w-full rounded-lg my-4" />`;
-    }
-    if (!WEB_ADDRESS.test(address)) return `<span>${alt || 'image'}</span>`;
+    const shown = embeddedImage(address, attachments);
+    if (shown) return plainImage(alt, shown);
+    if (!isWebAddress(address)) return `<span>${alt || 'image'}</span>`;
     const link = address.startsWith('//') ? `https:${address}` : address;
-    return `<a href="${quote(link)}" class="text-primary-600 dark:text-primary-400 hover:underline" target="_blank" rel="noopener noreferrer">Image: ${alt || quote(src)}</a>`;
+    return `<a href="${quote(link)}" class="${LINK_CLASS}">Image: ${alt || quote(src)}</a>`;
   };
 }
 
 /** A sanitizer of its own, so that the rule below does not change how Markdown files are shown. */
-let purify: ReturnType<typeof DOMPurify> | null = null;
+let purify: Purifier | null = null;
 
-function notebookPurify(): ReturnType<typeof DOMPurify> {
+function notebookPurify(): Purifier {
   if (purify) return purify;
   purify = DOMPurify(window);
   // The sanitizer drops `target` and `rel`: a link that is kept opens in a new tab, without the opener.
