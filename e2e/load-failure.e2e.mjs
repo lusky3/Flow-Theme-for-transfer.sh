@@ -5,6 +5,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createServer, request as httpRequest } from 'node:http';
 import { canHideMimeTypes, launchBrowser, startServer } from './helpers.mjs';
 import { cubeGlb } from './model-fixtures.mjs';
 import { makePdf } from './pdf-fixtures.mjs';
@@ -358,5 +359,85 @@ describe('a viewer file that cannot be loaded is not blamed on the file or the b
         await context.close();
       });
     }
+  }
+});
+
+// A connection that drops halfway through the file. Only the answer with the file's own bytes is cut
+// (a proxy in front of the real server sends the headers and half of the body, then drops the
+// connection); the viewer's scripts and the page come through whole. A cut file must say that the
+// file could not be loaded, as it does for every other viewer, and not that the viewer failed.
+const PORT_CUT = Number(process.env.E2E_FAILURE_CUT_PORT || 18092);
+
+/** Forwards to the server at `target`; a plain GET for `path` (not the page itself) is cut after half its body. */
+function cuttingProxy(target, port, path) {
+  const cut = [];
+  const proxy = createServer((req, res) => {
+    const upstream = httpRequest(
+      { host: '127.0.0.1', port: target, path: req.url, method: req.method, headers: req.headers },
+      (answer) => {
+        const wantsPage = String(req.headers.accept ?? '').includes('text/html');
+        if (req.method !== 'GET' || req.url !== path || wantsPage) {
+          res.writeHead(answer.statusCode ?? 502, answer.headers);
+          answer.pipe(res);
+          return;
+        }
+        res.writeHead(answer.statusCode ?? 502, answer.headers);
+        const half = Math.floor(Number(answer.headers['content-length']) / 2);
+        let sent = 0;
+        answer.on('data', (chunk) => {
+          const part = chunk.subarray(0, Math.max(0, half - sent));
+          sent += part.length;
+          if (part.length > 0) res.write(part);
+          if (sent >= half && !cut.includes(req.url)) {
+            cut.push(req.url);
+            setTimeout(() => {
+              res.destroy();
+              upstream.destroy();
+            }, 50);
+          }
+        });
+      }
+    );
+    req.pipe(upstream);
+  });
+  return new Promise((resolve) => {
+    proxy.listen(port, '127.0.0.1', () => resolve({ cut, close: () => proxy.close() }));
+  });
+}
+
+describe('a file whose connection drops halfway', () => {
+  const FILES_CUT = [
+    ['3D model', 'cut.glb', 'application/octet-stream', () => cubeGlb()],
+    ['PDF', 'cut.pdf', 'application/pdf', () => makePdf()],
+    ['photo', 'cut.tif', 'image/tiff', () => photo('lzw.tif')],
+  ];
+  for (const [kind, name, type, body] of FILES_CUT) {
+    test(`${kind}: says the file could not be loaded, with every script of the viewer whole`, async () => {
+      const bytes = body();
+      const { url } = await upload(BASE, name, bytes, { 'Content-Type': type });
+      const path = new URL(url).pathname;
+      const proxy = await cuttingProxy(PORT_A, PORT_CUT, path);
+      try {
+        const { page, context, errors } = await newPage();
+        const scripts = [];
+        page.on('requestfailed', (r) => {
+          if (/\.js$/.test(r.url())) scripts.push(r.url());
+        });
+        await page.goto(`http://127.0.0.1:${PORT_CUT}${path}`);
+        await page.getByText(/Preview not available: /).waitFor({ timeout: 20000 });
+        const card = await page
+          .getByText(/Preview not available: /)
+          .first()
+          .innerText();
+        assert.deepEqual(proxy.cut, [path], 'the file was cut once');
+        assert.deepEqual(scripts, [], 'no script of the viewer was cut');
+        assert.match(card, /the file could not be loaded/, card);
+        assert.doesNotMatch(card, /viewer failed to load or run/);
+        assert.deepEqual(errors, []);
+        await context.close();
+      } finally {
+        proxy.close();
+      }
+    });
   }
 });
