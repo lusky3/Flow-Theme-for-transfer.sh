@@ -70,7 +70,12 @@ async function sniff(raw: ReadableStream<Uint8Array>, maxBytes: number) {
       received += value.length;
       // the server's bytes are counted here, before decompression: a file may be small to read
       // once unpacked and still be a very large download
-      if (received > maxBytes) throw new StreamLimitError('too much data received');
+      if (received > maxBytes) {
+        // a stream that throws in `pull` is errored, and cancelling it later never reaches the
+        // network stream: close the request here, before throwing
+        await source.cancel('too much data received').catch(() => undefined);
+        throw new StreamLimitError('too much data received');
+      }
       controller.enqueue(value);
     },
     cancel: (reason) => source.cancel(reason),

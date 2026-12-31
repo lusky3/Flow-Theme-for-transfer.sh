@@ -232,6 +232,24 @@ describe('streams', () => {
     expect(whole.count).toBe(200);
   });
 
+  it('cancels the network stream when the download limit is reached', async () => {
+    let cancelled = false;
+    let sent = 0;
+    const network = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent++;
+        controller.enqueue(header({ name: `f${sent}.txt`, size: 0 }));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const limits = { ...DEFAULT_LIMITS, maxDownloadBytes: 20_000 };
+    await listStream(network, 'a.tar', limits).catch(() => undefined);
+    expect(cancelled).toBe(true);
+    expect(sent).toBeLessThan(100);
+  });
+
   it('lists a tar of one empty block as empty', async () => {
     const listing = await listStream(streamOfBytes(new Uint8Array(512)), 'a.tar', DEFAULT_LIMITS);
     expect(listing.count).toBe(0);
