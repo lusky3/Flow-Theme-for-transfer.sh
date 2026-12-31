@@ -178,3 +178,6 @@ export function xlsx(sheets: readonly SheetSpec[], options: XlsxOptions = {}): U
 
 /** A styles part with a date format (index 1), a time format (2), a custom one (3) and a plain number (4). */
 export const STYLES = `<?xml version="1.0"?><styleSheet ${MAIN}><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy\\ hh:mm"/></numFmts><cellXfs count="5"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="21"/><xf numFmtId="164"/><xf numFmtId="2"/></cellXfs></styleSheet>`;
+
+/** A styles part with elapsed time (1: `[h]:mm`, 2: built-in 46) and percentages (3: `0.0%`, 4: built-in 9, 5: built-in 10). */
+export const ELAPSED_AND_PERCENT = `<?xml version="1.0"?><styleSheet ${MAIN}><numFmts count="2"><numFmt numFmtId="165" formatCode="[h]:mm"/><numFmt numFmtId="166" formatCode="0.0%"/></numFmts><cellXfs count="6"><xf numFmtId="0"/><xf numFmtId="165"/><xf numFmtId="46"/><xf numFmtId="166"/><xf numFmtId="9"/><xf numFmtId="10"/></cellXfs></styleSheet>`;

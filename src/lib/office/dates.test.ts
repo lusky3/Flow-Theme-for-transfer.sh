@@ -6,7 +6,11 @@ describe('dateKindOfFormat', () => {
     ['yyyy-mm-dd', 'date'],
     ['dd/mm/yyyy\\ hh:mm', 'datetime'],
     ['hh:mm:ss', 'time'],
-    ['[h]:mm:ss', 'time'],
+    ['[h]:mm:ss', 'elapsed'],
+    ['[h]:mm', 'elapsed'],
+    ['[mm]:ss', 'elapsed'],
+    ['[ss]', 'elapsed'],
+    ['[Red][H]:mm', 'elapsed'],
     ['mmm', 'date'],
     ['m/d/yy;@', 'date'],
     ['[$-409]d-mmm-yy', 'date'],
@@ -24,6 +28,7 @@ describe('builtinDateKind', () => {
   it('knows the date, time and combined formats Excel has built in', () => {
     expect(builtinDateKind(14)).toBe('date');
     expect(builtinDateKind(21)).toBe('time');
+    expect(builtinDateKind(46)).toBe('elapsed');
     expect(builtinDateKind(22)).toBe('datetime');
     expect(builtinDateKind(2)).toBeNull();
   });
@@ -67,5 +72,20 @@ describe('formatSerial, the time of day', () => {
     expect(formatSerial(Number.NaN, 'date', false)).toBeNull();
     expect(formatSerial(2958466, 'date', false)).toBeNull();
     expect(formatSerial(1e12, 'date', false)).toBeNull();
+  });
+});
+
+describe('elapsed time', () => {
+  it('keeps the whole hours: 1.25 days is 30:00:00, not 06:00:00', () => {
+    expect(formatSerial(1.25, 'elapsed', false)).toBe('30:00:00');
+    expect(formatSerial(1.25, 'time', false)).toBe('06:00:00');
+    expect(formatSerial(0.5, 'elapsed', false)).toBe('12:00:00');
+    expect(formatSerial(100.5, 'elapsed', true)).toBe('2412:00:00');
+  });
+
+  it('shows no elapsed time for a negative or huge number', () => {
+    expect(formatSerial(-1, 'elapsed', false)).toBeNull();
+    expect(formatSerial(Number.NaN, 'elapsed', false)).toBeNull();
+    expect(formatSerial(1e10, 'elapsed', false)).toBeNull();
   });
 });

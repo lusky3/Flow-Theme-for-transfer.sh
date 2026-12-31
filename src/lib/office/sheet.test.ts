@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STYLES, xlsx } from '../../test/officeFiles';
+import { ELAPSED_AND_PERCENT, STYLES, xlsx } from '../../test/officeFiles';
 import { readSheetFile } from './sheetCodec';
 import { columnOf, readSheet, resolveTarget } from './sheet';
 import type { Workbook } from './sheet';
@@ -250,5 +250,14 @@ describe('the parts of a workbook', () => {
       })
     );
     expect(reply).toEqual({ ok: false, code: 'doctype' });
+  });
+});
+
+describe('elapsed time in a sheet', () => {
+  it('shows 30 hours as 30:00, not as the clock time 06:00', async () => {
+    const xml =
+      '<sheetData><row><c s="1"><v>1.25</v></c><c s="2"><v>1.25</v></c><c s="1"><v>0.5</v></c></row></sheetData>';
+    const { sheets } = await read([{ name: 'S', xml }], { styles: ELAPSED_AND_PERCENT });
+    expect(sheets[0].rows[0]).toEqual(['30:00:00', '30:00:00', '12:00:00']);
   });
 });
