@@ -102,10 +102,10 @@ function entryKind(type: string, name: string): ArchiveEntry['kind'] {
   return kind === 'file' && name.endsWith('/') ? 'directory' : kind;
 }
 
-/** Types that carry no data, whatever the size field says (a hard link names a file, it does not hold it). */
 /** Headers that describe the next entry instead of being one: extended (`x`, `g`), GNU long name and link name. */
 const META_TYPES = new Set(['x', 'g', 'L', 'K']);
 
+/** Types that carry no data, whatever the size field says (a hard link names a file, it does not hold it). */
 const NO_DATA_TYPES = new Set(['1', '2', '3', '4', '5', '6']);
 
 interface Header {
