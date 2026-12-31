@@ -1,5 +1,5 @@
 import { builtinDateKind, dateKindOfFormat, formatSerial, type DateKind } from './dates';
-import { MAX_SHEETS, MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from './office';
+import { MAX_SHEETS, MAX_SHEET_COLUMNS, MAX_SHEET_ROWS, OfficeError } from './office';
 import { decodeEntities, decodeEscapes, tokens, xmlText, type XmlToken } from './xml';
 
 export interface SheetData {
@@ -8,6 +8,8 @@ export interface SheetData {
   readonly rows: readonly (readonly string[])[];
   /** Rows and columns the sheet has, including those that are not kept. */
   readonly totalRows: number;
+  /** True when `totalRows` is only a lower bound: the rest of a large sheet was not read and it does not say its size. */
+  readonly rowsAtLeast: boolean;
   readonly totalColumns: number;
 }
 
@@ -198,6 +200,10 @@ class SheetReader {
   readonly rows: string[][] = [];
   totalColumns = 0;
   lastRow = 0;
+  /** The last row of the range the sheet says it uses, or 0. */
+  dimensionRows = 0;
+  /** Rows of the sheet that were kept, once it is read. */
+  rowsKept = 0;
   private row: string[] = [];
   private column = -1;
   private cell: Cell | null = null;
@@ -240,6 +246,8 @@ class SheetReader {
   private dimension(ref: string): void {
     const end = ref.split(':').pop() ?? '';
     this.totalColumns = Math.max(this.totalColumns, columnOf(end) + 1);
+    const rows = rowOf(end);
+    this.dimensionRows = Number.isFinite(rows) && rows > 0 ? rows : 0;
   }
 
   private startRow(ref: string | undefined): void {
@@ -323,24 +331,52 @@ function clearMerged(rows: readonly string[][], ranges: readonly number[][]): vo
   }
 }
 
-/** One sheet: the first rows and columns, and how many there are in all. */
-export function readSheet(xml: string, name: string, context: Context): SheetData {
-  const reader = new SheetReader(context);
-  for (const token of tokens(xml)) {
-    reader.feed(token);
-    if (reader.full) break;
+/** Reads the cells until the reader has enough. A file that was cut short on purpose may end in the middle of a tag. */
+function feedCells(reader: SheetReader, xml: string, cut: boolean): void {
+  try {
+    for (const token of tokens(xml)) {
+      reader.feed(token);
+      if (reader.full) break;
+    }
+  } catch (error) {
+    if (!(cut && error instanceof OfficeError && error.code === 'damaged')) throw error;
   }
+}
+
+/** How many rows a sheet has, and whether that is only a lower bound. */
+function rowCount(reader: SheetReader, xml: string, cut: boolean) {
+  if (!reader.full && !cut)
+    return { rows: Math.max(reader.rowsKept, reader.lastRow), atLeast: false };
+  if (!cut) return { rows: Math.max(countRows(xml), reader.lastRow), atLeast: false };
+  const known = reader.dimensionRows >= reader.lastRow && reader.dimensionRows > MAX_SHEET_ROWS;
+  const rows = known ? reader.dimensionRows : Math.max(reader.lastRow, MAX_SHEET_ROWS + 1);
+  return { rows, atLeast: !known };
+}
+
+/**
+ * One sheet: the first rows and columns, and how many there are in all. `cut` says the text is
+ * only the start of the sheet, as far as the first rows needed; the row count then comes from the
+ * range the sheet says it uses, and without one is only a lower bound.
+ */
+export function readSheet(xml: string, name: string, context: Context, cut = false): SheetData {
+  const reader = new SheetReader(context);
+  feedCells(reader, xml, cut);
   const rows = reader.rows.slice(0, MAX_SHEET_ROWS);
   clearMerged(rows, mergedRanges(xml));
   while (rows.at(-1)?.every((cell) => cell === '')) rows.pop();
-  const totalRows = reader.full
-    ? Math.max(countRows(xml), reader.lastRow)
-    : Math.max(rows.length, reader.lastRow);
-  return { name, rows, totalRows, totalColumns: reader.totalColumns };
+  reader.rowsKept = rows.length;
+  const count = rowCount(reader, xml, cut);
+  return {
+    name,
+    rows,
+    totalRows: count.rows,
+    rowsAtLeast: count.atLeast,
+    totalColumns: reader.totalColumns,
+  };
 }
 
-/** The sheets of an `.xlsx` file, read from its unpacked parts. */
-export function readWorkbook(parts: Parts): Workbook {
+/** The sheets of an `.xlsx` file, read from its unpacked parts. `cut` names the parts that were read only in part. */
+export function readWorkbook(parts: Parts, cut: ReadonlySet<string> = new Set()): Workbook {
   const workbook = partText(parts, 'xl/workbook.xml') ?? '';
   const { refs, is1904 } = readWorkbookXml(workbook);
   const relationships = readRelationships(partText(parts, 'xl/_rels/workbook.xml.rels'));
@@ -351,8 +387,9 @@ export function readWorkbook(parts: Parts): Workbook {
   };
   const sheets: SheetData[] = [];
   for (const ref of refs.slice(0, MAX_SHEETS)) {
-    const xml = partText(parts, relationships.sheets.get(ref.relationship) ?? '');
-    if (xml !== null) sheets.push(readSheet(xml, ref.name, context));
+    const path = relationships.sheets.get(ref.relationship) ?? '';
+    const xml = partText(parts, path);
+    if (xml !== null) sheets.push(readSheet(xml, ref.name, context, cut.has(path)));
   }
   return { sheets, skippedSheets: Math.max(0, refs.length - MAX_SHEETS) };
 }

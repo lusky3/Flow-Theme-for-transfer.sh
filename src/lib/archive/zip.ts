@@ -329,12 +329,25 @@ function join(chunks: readonly Uint8Array[], length: number): Uint8Array {
   return out;
 }
 
+/** A file that unpacks to less than this is always read to its end. */
+const READ_WHOLE_BELOW = 4 * 1024 * 1024;
+
+/** What `inflate` gives: the data, and whether it is all of the file. */
+interface Inflated {
+  readonly data: Uint8Array;
+  readonly complete: boolean;
+}
+
 /**
  * Inflates raw deflate data, counting what comes out. It stops with a limit error as soon as the
  * count passes `budget`, whatever the headers of the file claim, so that a compression bomb is
- * never expanded.
+ * never expanded. When `stop` says there is enough after a piece, the rest is left packed.
  */
-async function inflate(packed: Uint8Array, budget: number): Promise<Uint8Array> {
+async function inflate(
+  packed: Uint8Array,
+  budget: number,
+  stop: ((piece: Uint8Array) => boolean) | null
+): Promise<Inflated> {
   const source = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(packed);
@@ -350,6 +363,7 @@ async function inflate(packed: Uint8Array, budget: number): Promise<Uint8Array> 
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
+  let complete = true;
   try {
     for (;;) {
       const { value, done } = await reader.read();
@@ -360,29 +374,40 @@ async function inflate(packed: Uint8Array, budget: number): Promise<Uint8Array> 
         throw new ArchiveLimitError('the file unpacks to more data than is read here.');
       }
       chunks.push(value);
+      // a file that unpacks to a few megabytes is read whole, so that what is counted in it is exact
+      if (stop?.(value) && length >= READ_WHOLE_BELOW) {
+        complete = false;
+        await reader.cancel();
+        break;
+      }
     }
   } catch (error) {
     if (error instanceof ArchiveLimitError) throw error;
     throw new ArchiveFormatError('a file in the ZIP is damaged.', { cause: error });
   }
-  return join(chunks, length);
+  return { data: join(chunks, length), complete };
 }
 
 /** One member unpacked, with at most `budget` bytes. */
-async function unpackMember(bytes: Uint8Array, member: Member, budget: number) {
+async function unpackMember(
+  bytes: Uint8Array,
+  member: Member,
+  budget: number,
+  stop: ((piece: Uint8Array) => boolean) | null
+): Promise<Inflated> {
   if ((member.flags & 0x41) !== 0 || member.method === 99) {
     throw new ArchiveEncryptedError('the ZIP is encrypted.');
   }
   const packed = packedBytes(bytes, member);
-  if (packed.length === 0) return packed;
+  if (packed.length === 0) return { data: packed, complete: true };
   if (member.method === 0) {
     if (packed.length > budget) {
       throw new ArchiveLimitError('the file unpacks to more data than is read here.');
     }
-    return packed;
+    return { data: packed, complete: true };
   }
   if (member.method !== 8) throw new ArchiveFormatError('the ZIP uses a packing that is not read.');
-  return inflate(packed, budget);
+  return inflate(packed, budget, stop);
 }
 
 export interface UnzipLimits {
@@ -391,15 +416,28 @@ export interface UnzipLimits {
   readonly maxEntries: number;
 }
 
+export interface UnzipOptions {
+  /** True for a file that is unpacked. Any other is not unpacked at all, and `skipped` is told its name. */
+  readonly wanted?: (name: string) => boolean;
+  readonly skipped?: (name: string) => void;
+  /**
+   * For a file that need not be read to its end: a function that is given each piece as it comes
+   * out and says when there is enough. The rest of the file is then left packed.
+   */
+  readonly stopper?: (name: string) => ((piece: Uint8Array) => boolean) | null;
+}
+
 /**
- * Unpacks every file of a ZIP that is in memory and hands it to `visit`, which may throw to stop.
- * Names are as stored; folders are skipped. The total of what is unpacked is counted as the data
- * comes out of the decompressor and is never taken from the sizes in the file.
+ * Unpacks the files of a ZIP that is in memory and hands each to `visit`, which may throw to stop.
+ * `complete` is false for a file that was read only in part (see `stopper`). Names are as stored;
+ * folders are skipped. The total of what is unpacked is counted as the data comes out of the
+ * decompressor and is never taken from the sizes in the file.
  */
 export async function unzip(
   bytes: Uint8Array,
   limits: UnzipLimits,
-  visit: (name: string, data: Uint8Array) => void
+  visit: (name: string, data: Uint8Array, complete: boolean) => void,
+  options: UnzipOptions = {}
 ): Promise<void> {
   const source = memorySource(bytes);
   const length = Math.min(bytes.length, TAIL_BYTES);
@@ -418,8 +456,13 @@ export async function unzip(
     at = next;
     if (++count > limits.maxEntries) throw new ArchiveLimitError('the ZIP has too many files.');
     if (entryKind(member.name) === 'directory') continue;
-    const data = await unpackMember(bytes, member, remaining);
+    if (options.wanted && !options.wanted(member.name)) {
+      options.skipped?.(member.name);
+      continue;
+    }
+    const stop = options.stopper?.(member.name) ?? null;
+    const { data, complete } = await unpackMember(bytes, member, remaining, stop);
     remaining -= data.length;
-    visit(member.name, data);
+    visit(member.name, data, complete);
   }
 }

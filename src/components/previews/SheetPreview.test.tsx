@@ -16,6 +16,7 @@ const sheet = (name: string, rows: string[][], extra = {}) => ({
   name,
   rows,
   totalRows: rows.length,
+  rowsAtLeast: false,
   totalColumns: Math.max(0, ...rows.map((r) => r.length)),
   ...extra,
 });
@@ -168,6 +169,12 @@ describe('SheetPreview', () => {
 });
 
 describe('sheetNote', () => {
+  it('says "more than 1,000 rows" for a large sheet that does not state its size', () => {
+    expect(sheetNote(sheet('a', [['x']], { totalRows: 1001, rowsAtLeast: true }))).toBe(
+      'Showing the first 1,000 of more than 1,000 rows. Download the file to see all of it.'
+    );
+  });
+
   it('is null for a sheet that is shown whole', () => {
     expect(sheetNote(sheet('a', [['x']]))).toBeNull();
     expect(sheetNote(sheet('a', [['x']], { totalRows: 1001 }))).toBe(

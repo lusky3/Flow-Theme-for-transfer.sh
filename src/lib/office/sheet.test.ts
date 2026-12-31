@@ -261,3 +261,78 @@ describe('elapsed time in a sheet', () => {
     expect(sheets[0].rows[0]).toEqual(['30:00:00', '30:00:00', '12:00:00']);
   });
 });
+
+describe('a large sheet', () => {
+  const bigRows = (count: number, columns: number) => {
+    const cells = (r: number) =>
+      Array.from(
+        { length: columns },
+        (_, c) => `<c r="${String.fromCharCode(65 + c)}${r}"><v>${r * 1000 + c + 0.12345}</v></c>`
+      ).join('');
+    return Array.from({ length: count }, (_, i) => `<row r="${i + 1}">${cells(i + 1)}</row>`).join(
+      ''
+    );
+  };
+
+  it('is shown from its first rows, though it unpacks to more than the limit', async () => {
+    // 100,000 rows by 20 columns is about 90 MB of XML: more than may be unpacked in all
+    const xml = `<dimension ref="A1:T100000"/><sheetData>${bigRows(100_000, 20)}</sheetData>`;
+    const file = xlsx([{ name: 'Big', xml }]);
+    const reply = await readSheetFile(file);
+    if (!reply.ok) throw new Error(`failed: ${reply.code}`);
+    const [sheet] = reply.sheets;
+    expect(sheet.rows).toHaveLength(1000);
+    expect(sheet.rows[0]).toHaveLength(20);
+    expect(sheet.rows[999][0]).toBe('1000000.12345');
+    expect(sheet.totalRows).toBe(100_000);
+    expect(sheet.rowsAtLeast).toBe(false);
+    expect(sheet.totalColumns).toBe(20);
+  }, 60_000);
+
+  it('says "more than 1,000 rows" when a large sheet does not state its size', async () => {
+    const xml = `<sheetData>${bigRows(30_000, 20)}</sheetData>`;
+    const reply = await readSheetFile(xlsx([{ name: 'Big', xml }]));
+    if (!reply.ok) throw new Error(`failed: ${reply.code}`);
+    expect(reply.sheets[0].rows).toHaveLength(1000);
+    expect(reply.sheets[0].totalRows).toBe(1001);
+    expect(reply.sheets[0].rowsAtLeast).toBe(true);
+  }, 30_000);
+
+  it('counts the rows of a sheet that fits in one piece, with or without a stated size', async () => {
+    const xml = `<sheetData>${bigRows(1500, 2)}</sheetData>`;
+    const reply = await readSheetFile(xlsx([{ name: 'S', xml }]));
+    if (!reply.ok) throw new Error(`failed: ${reply.code}`);
+    expect(reply.sheets[0].totalRows).toBe(1500);
+    expect(reply.sheets[0].rowsAtLeast).toBe(false);
+  });
+
+  it('does not unpack pictures, and still refuses a package with a VBA project', async () => {
+    const picture = new Uint8Array(60 * 1024 * 1024);
+    const ok = xlsx([{ name: 'S', xml: '<sheetData><row><c><v>1</v></c></row></sheetData>' }], {
+      files: { 'xl/media/image1.png': picture, 'xl/drawings/drawing1.xml': '<a/>' },
+    });
+    const reply = await readSheetFile(ok);
+    expect(reply.ok).toBe(true);
+    const macros = xlsx([{ name: 'S', xml: '<sheetData/>' }], {
+      files: { 'xl/vbaProject.bin': new Uint8Array(10) },
+    });
+    expect(await readSheetFile(macros)).toEqual({ ok: false, code: 'macros' });
+  });
+
+  it('still refuses a document type declaration in what is read, even in the first rows of a large sheet', async () => {
+    const xml = `<sheetData>${bigRows(3000, 2)}</sheetData>`;
+    const file = xlsx([{ name: 'S', xml }], {
+      files: {
+        'xl/worksheets/sheet1.xml': `<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><worksheet>${xml}</worksheet>`,
+      },
+    });
+    expect(await readSheetFile(file)).toEqual({ ok: false, code: 'doctype' });
+  });
+
+  it('still limits what is really unpacked', async () => {
+    const file = xlsx([{ name: 'S', xml: '<sheetData/>' }], {
+      files: { 'xl/sharedStrings.xml': new Uint8Array(60 * 1024 * 1024) },
+    });
+    expect(await readSheetFile(file)).toEqual({ ok: false, code: 'too-large' });
+  });
+});

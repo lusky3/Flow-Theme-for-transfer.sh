@@ -1,4 +1,4 @@
-import { unzip } from '../archive/zip';
+import { unzip, type UnzipOptions } from '../archive/zip';
 import { ArchiveEncryptedError, ArchiveLimitError } from '../archive/types';
 import {
   MAX_PARTS,
@@ -39,9 +39,14 @@ function failureOf(error: unknown): OfficeError {
   return new OfficeError('damaged');
 }
 
-/** What one file of the package must pass: no document type declaration, no macros. */
-function check(name: string, data: Uint8Array): void {
+/** What a name alone says: a VBA project means macros, whether or not the file is read. */
+function checkName(name: string): void {
   if (/(?:^|\/)vbaProject\.bin$/i.test(name)) throw new OfficeError('macros');
+}
+
+/** What one file of the package that is read must pass: no document type declaration, no macros. */
+function check(name: string, data: Uint8Array): void {
+  checkName(name);
   if (XML_NAME.test(name) && hasDoctype(data)) throw new OfficeError('doctype');
   if (name === CONTENT_TYPES && /macroEnabled/i.test(xmlText(data))) {
     throw new OfficeError('macros');
@@ -52,16 +57,26 @@ function check(name: string, data: Uint8Array): void {
 const isPlainName = (name: string): boolean =>
   !name.startsWith('/') && !name.split('/').includes('..');
 
+/** Files that need not be read to their end, such as a sheet of which only the first rows are shown. */
+export interface PartialRead {
+  /** For a file read only in part: tells when there is enough (see `UnzipOptions.stopper`). */
+  readonly stopper?: UnzipOptions['stopper'];
+  /** Gets the name of each file that was read only in part. */
+  readonly cut?: Set<string>;
+}
+
 /**
  * Unpacks a Word or Excel file into memory, one file at a time and with a count of everything that
- * comes out (never the sizes the file states), before anything reads it. It refuses a file that is
+ * comes out (never the sizes the file states), before anything reads it. Only the files `keep`
+ * accepts (and the content types) are unpacked, and each is checked for a document type declaration. It refuses a file that is
  * not a ZIP (a password protected one is a compound file), has macros, declares a document type,
  * or is not of the kind that was asked for. Every file whose name `keep` accepts is returned.
  */
 export async function openPackage(
   bytes: Uint8Array,
   format: OfficeFormat,
-  keep: (name: string) => boolean
+  keep: (name: string) => boolean,
+  partial: PartialRead = {}
 ): Promise<Map<string, Uint8Array>> {
   if (isCompoundFile(bytes)) throw new OfficeError('password');
   if (!isZip(bytes)) throw new OfficeError('damaged');
@@ -71,9 +86,18 @@ export async function openPackage(
     await unzip(
       bytes,
       { maxTotalBytes: MAX_UNPACKED_BYTES, maxEntries: MAX_PARTS },
-      (name, data) => {
+      (name, data, complete) => {
         check(name, data);
-        if (isPlainName(name) && keep(name)) parts.set(name, data);
+        if (!isPlainName(name) || !keep(name)) return;
+        parts.set(name, data);
+        if (!complete) partial.cut?.add(name);
+      },
+      {
+        // a file that is not kept is not unpacked (a picture can be most of a package), except
+        // the one that says whether the package can hold macros
+        wanted: (name) => keep(name) || name === CONTENT_TYPES,
+        skipped: checkName,
+        stopper: partial.stopper,
       }
     );
   } catch (error) {

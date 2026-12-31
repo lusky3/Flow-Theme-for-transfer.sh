@@ -12,7 +12,9 @@ const count = (n: number) => n.toLocaleString('en-US');
 /** What is not shown of a sheet, in words, or null when the whole sheet is. */
 export function sheetNote(sheet: SheetData): string | null {
   const parts: string[] = [];
-  if (sheet.totalRows > MAX_SHEET_ROWS) {
+  if (sheet.rowsAtLeast) {
+    parts.push(`the first ${count(MAX_SHEET_ROWS)} of more than ${count(MAX_SHEET_ROWS)} rows`);
+  } else if (sheet.totalRows > MAX_SHEET_ROWS) {
     parts.push(`the first ${count(MAX_SHEET_ROWS)} of ${count(sheet.totalRows)} rows`);
   }
   if (sheet.totalColumns > MAX_SHEET_COLUMNS) {
