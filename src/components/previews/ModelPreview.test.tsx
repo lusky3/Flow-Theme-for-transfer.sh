@@ -46,6 +46,15 @@ const cube = () => parseStl(binaryStl(cubeTriangles()));
 const viewer = () => screen.findByRole('application');
 const renders = () => FakeRenderer.made[0]?.rendered.length ?? 0;
 
+/** Waits until the picture has been still long enough for the sharp redraw after a move to be done. */
+const stillPicture = async (): Promise<void> => {
+  let last = -1;
+  while (last !== renders()) {
+    last = renders();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+  }
+};
+
 beforeEach(() => {
   FakeRenderer.reset();
   run.readMeshInWorker.mockReset();
@@ -168,8 +177,9 @@ describe('ModelPreview: the view', () => {
       const before = renders();
       fireEvent.keyDown(view, { key });
       await waitFor(() => {
-        expect(renders()).toBe(before + 1);
+        expect(renders()).toBeGreaterThan(before);
       });
+      await stillPicture();
     }
     const before = renders();
     const other = fireEvent.keyDown(view, { key: 'a' });
@@ -178,7 +188,7 @@ describe('ModelPreview: the view', () => {
     expect(browserZoom).toBe(true);
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(renders()).toBe(before);
-  });
+  }, 20_000);
 
   it('keeps the arrow keys for the model: the page does not scroll with them', async () => {
     serve(new Uint8Array([1]));
