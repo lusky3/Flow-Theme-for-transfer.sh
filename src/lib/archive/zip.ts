@@ -329,6 +329,9 @@ function join(chunks: readonly Uint8Array[], length: number): Uint8Array {
   return out;
 }
 
+/** Bytes of packed data given to the decompressor at a time. At the best ratio of deflate, 1,032 to 1, this is 16 MB out. */
+const FEED_PIECE = 16 * 1024;
+
 /** A file that unpacks to less than this is always read to its end. */
 const READ_WHOLE_BELOW = 4 * 1024 * 1024;
 
@@ -348,10 +351,14 @@ async function inflate(
   budget: number,
   stop: ((piece: Uint8Array) => boolean) | null
 ): Promise<Inflated> {
+  // fed in small pieces, one when the decompressor asks, so that a browser that gives all it has
+  // unpacked at once still gives it in pieces that can be counted, and a file that stops early is not all fed
+  let fed = 0;
   const source = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(packed);
-      controller.close();
+    pull(controller) {
+      controller.enqueue(packed.subarray(fed, fed + FEED_PIECE));
+      fed += FEED_PIECE;
+      if (fed >= packed.length) controller.close();
     },
   });
   const stream = source.pipeThrough(
@@ -427,6 +434,13 @@ export interface UnzipOptions {
   readonly stopper?: (name: string) => ((piece: Uint8Array) => boolean) | null;
 }
 
+/** False for a file that is not unpacked; its name is then given to `skipped`. */
+function isWanted(name: string, options: UnzipOptions): boolean {
+  const wanted = options.wanted?.(name) ?? true;
+  if (!wanted) options.skipped?.(name);
+  return wanted;
+}
+
 /**
  * Unpacks the files of a ZIP that is in memory and hands each to `visit`, which may throw to stop.
  * `complete` is false for a file that was read only in part (see `stopper`). Names are as stored;
@@ -456,10 +470,7 @@ export async function unzip(
     at = next;
     if (++count > limits.maxEntries) throw new ArchiveLimitError('the ZIP has too many files.');
     if (entryKind(member.name) === 'directory') continue;
-    if (options.wanted && !options.wanted(member.name)) {
-      options.skipped?.(member.name);
-      continue;
-    }
+    if (!isWanted(member.name, options)) continue;
     const stop = options.stopper?.(member.name) ?? null;
     const { data, complete } = await unpackMember(bytes, member, remaining, stop);
     remaining -= data.length;

@@ -56,18 +56,22 @@ export function parseObj(bytes: Uint8Array): MeshData {
   const vertices = new FloatList(MAX_VERTICES * 3);
   const out = new FloatList(MAX_POSITIONS);
   let triangles = 0;
-  let at = 0;
-  while (at < text.length) {
-    let end = text.indexOf('\n', at);
-    if (end === -1) end = text.length;
-    const first = text.charCodeAt(at);
-    const second = text.charCodeAt(at + 1);
-    // `v ` and `f `, not `vt`, `vn`, `vp` or a comment
-    if (first === 118 && (second === 32 || second === 9)) vertexOf(text.slice(at, end), vertices);
-    else if (first === 102 && (second === 32 || second === 9)) {
-      triangles = faceOf(text.slice(at, end), vertices, out, triangles);
-    }
+  for (let at = 0; at < text.length;) {
+    const newline = text.indexOf('\n', at);
+    const end = newline === -1 ? text.length : newline;
+    const kind = lineKind(text, at);
+    if (kind === 'v') vertexOf(text.slice(at, end), vertices);
+    else if (kind === 'f') triangles = faceOf(text.slice(at, end), vertices, out, triangles);
     at = end + 1;
   }
   return finishMesh(out.toArray());
+}
+
+/** `v` or `f` for the line that starts at `at` (not `vt`, `vn`, `vp` or a comment), else null. */
+function lineKind(text: string, at: number): 'v' | 'f' | null {
+  const second = text.charCodeAt(at + 1);
+  if (second !== 32 && second !== 9) return null;
+  const first = text.charCodeAt(at);
+  if (first === 118) return 'v';
+  return first === 102 ? 'f' : null;
 }

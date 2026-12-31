@@ -52,19 +52,23 @@ export function finishMesh(positions: Float32Array): MeshData {
   if (triangles === 0) throw new ModelError('empty');
   if (triangles > MAX_TRIANGLES) throw new ModelError('too-large');
   const normals = new Float32Array(positions.length);
+  const { min, max } = boundsOf(positions);
+  for (let at = 0; at < positions.length; at += 9) flatNormal(positions, at, normals);
+  return { positions, normals, triangles, min, max };
+}
+
+/** The box around the numbers, which must all be finite. */
+function boundsOf(p: Float32Array) {
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (let at = 0; at < positions.length; at += 9) {
-    for (let i = 0; i < 9; i++) {
-      const value = positions[at + i];
-      if (!Number.isFinite(value)) throw new ModelError('damaged', 'not a number');
-      const axis = i % 3;
-      if (value < min[axis]) min[axis] = value;
-      if (value > max[axis]) max[axis] = value;
-    }
-    flatNormal(positions, at, normals);
+  for (let i = 0; i < p.length; i++) {
+    const value = p[i];
+    if (!Number.isFinite(value)) throw new ModelError('damaged', 'not a number');
+    const axis = i % 3;
+    min[axis] = Math.min(min[axis], value);
+    max[axis] = Math.max(max[axis], value);
   }
-  return { positions, normals, triangles, min, max };
+  return { min, max };
 }
 
 /** Writes the normal of the triangle that starts at `at` to its three corners. */

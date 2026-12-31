@@ -7,11 +7,14 @@ const props = { url: 'https://example.com/a.ttf', filename: 'a.ttf', contentType
 const added: Array<{ family: string }> = [];
 const removed: Array<{ family: string }> = [];
 let loadResult: 'ok' | 'reject' | 'hold' | 'hold-reject' = 'ok';
-let finishLoad: () => void = () => {};
-let failLoad: () => void = () => {};
+let finishLoad: (() => void) | undefined;
+let failLoad: (() => void) | undefined;
 
 class Face {
-  constructor(readonly family: string) {}
+  readonly family: string;
+  constructor(family: string) {
+    this.family = family;
+  }
   load() {
     if (loadResult === 'reject') return Promise.reject(new Error('bad font'));
     if (loadResult === 'hold-reject') {
@@ -110,7 +113,7 @@ describe('FontPreview', () => {
       expect(screen.getByText('Loading...')).toBeInTheDocument();
     });
     view.unmount();
-    finishLoad();
+    finishLoad?.();
     // whatever was added is taken away again
     await waitFor(() => {
       expect(removed).toHaveLength(1);
@@ -127,10 +130,10 @@ describe('FontPreview', () => {
       expect(screen.getByText('Loading...')).toBeInTheDocument();
     });
     await waitFor(() => {
-      expect(failLoad).not.toBe(undefined);
+      expect(failLoad).toBeDefined();
     });
     view.unmount();
-    failLoad();
+    failLoad?.();
     await act(() => Promise.resolve());
     expect(added).toHaveLength(0);
   });

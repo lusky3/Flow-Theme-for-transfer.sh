@@ -35,7 +35,7 @@ function useFont(bytes: Uint8Array): FontState {
   const [done, setDone] = useState<{ bytes: Uint8Array; state: FontState } | null>(null);
   useEffect(() => {
     let stopped = false;
-    let release = () => {};
+    let release: (() => void) | undefined;
     loadFont(bytes, randomFamily()).then(
       (font) => {
         release = font.release;
@@ -50,7 +50,7 @@ function useFont(bytes: Uint8Array): FontState {
     );
     return () => {
       stopped = true;
-      release();
+      release?.();
     };
   }, [bytes]);
   return done?.bytes === bytes ? done.state : { status: 'working' };

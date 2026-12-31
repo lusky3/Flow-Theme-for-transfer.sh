@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -111,7 +111,7 @@ function build(payload: Payload) {
 interface CanvasProps {
   readonly payload: Payload;
   readonly filename: string;
-  readonly onFailure: (code: ModelFailure) => void;
+  readonly onFailure: Dispatch<ModelFailure>;
 }
 
 /** The picture, its controls and the words for a screen reader. */

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Dispatch } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FakeRenderer } from '../../test/fakeRenderer';
 import {
@@ -77,7 +78,7 @@ describe('ModelPreview: STL and OBJ', () => {
   });
 
   it('shows nothing from a worker that answers after the viewer closed', async () => {
-    let answer: ((mesh: ReturnType<typeof cube>) => void) | undefined;
+    let answer: Dispatch<ReturnType<typeof cube>> | undefined;
     run.readMeshInWorker.mockImplementation(
       () =>
         new Promise((resolve) => {

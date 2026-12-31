@@ -44,6 +44,16 @@ function track(open: string[], tag: RegExpMatchArray): void {
   } else if (tag[3] !== '/' && !VOID.has(name)) open.push(name);
 }
 
+/** The result of a cut made right before the tag at `index`, which is the first one over the limit of elements. */
+function cutBeforeTag(html: string, index: number, open: readonly string[], chars: number): Cut {
+  return {
+    html: html.slice(0, index) + closers(open),
+    cut: true,
+    chars: chars + countText(html.slice(index)),
+    byElements: true,
+  };
+}
+
 /**
  * Keeps about the first `maxChars` characters of the text of some HTML, and at most `maxElements`
  * elements, and closes every element that is still open, so that the result is whole HTML. It cuts
@@ -58,13 +68,7 @@ export function cutHtml(html: string, maxChars: number, maxElements = Infinity):
   for (const piece of html.matchAll(PIECE)) {
     const isTag = piece[2] !== undefined;
     if (isTag && piece[1] !== '/' && ++elements > maxElements) {
-      const rest = countText(html.slice(piece.index));
-      return {
-        html: html.slice(0, piece.index) + closers(open),
-        cut: true,
-        chars: chars + rest,
-        byElements: true,
-      };
+      return cutBeforeTag(html, piece.index, open, chars);
     }
     if (isTag) track(open, piece);
     const size = textSize(piece[0], isTag);

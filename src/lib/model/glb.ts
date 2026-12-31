@@ -78,6 +78,18 @@ interface Container {
   readonly bin: Uint8Array;
 }
 
+/** The JSON object in some bytes. */
+function parseJson(bytes: Uint8Array): Json {
+  let json: unknown;
+  try {
+    json = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+  } catch {
+    throw damaged('the JSON cannot be read');
+  }
+  if (!isObject(json)) throw damaged('the JSON is not an object');
+  return json;
+}
+
 /** Splits a GLB into its JSON and its binary chunk, checking the lengths it states against the file. */
 function readContainer(bytes: Uint8Array): Container {
   if (bytes.length < 20) throw damaged('too short');
@@ -90,13 +102,7 @@ function readContainer(bytes: Uint8Array): Container {
   if (data.getUint32(16, true) !== JSON_CHUNK || 20 + jsonLength > total) {
     throw damaged('the JSON chunk is missing or too long');
   }
-  let json: unknown;
-  try {
-    json = JSON.parse(new TextDecoder('utf-8').decode(bytes.subarray(20, 20 + jsonLength)));
-  } catch {
-    throw damaged('the JSON cannot be read');
-  }
-  if (!isObject(json)) throw damaged('the JSON is not an object');
+  const json = parseJson(bytes.subarray(20, 20 + jsonLength));
   return { json, bin: binChunk(data, bytes, 20 + jsonLength, total) };
 }
 
@@ -161,23 +167,29 @@ const TYPE_SIZES = new Map<string, number>([
   ['MAT4', 16],
 ]);
 
+/** The count and the memory of one accessor, or a refusal when it is not valid. */
+function accessorSize(accessor: unknown): { count: number; bytes: number } {
+  if (!isObject(accessor)) throw damaged('an accessor is not an object');
+  const count = accessor.count;
+  const component = COMPONENT_BYTES.get(accessor.componentType as number);
+  const size = TYPE_SIZES.get(accessor.type as string);
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || !component || !size) {
+    throw damaged('an accessor is not valid');
+  }
+  return { count, bytes: count * component * size };
+}
+
 /** The number of elements of each accessor, after the memory they ask for has been added up and found acceptable. */
 function checkAccessors(json: Json): number[] {
   const counts: number[] = [];
   let bytes = 0;
   for (const accessor of listOf(json, 'accessors')) {
-    if (!isObject(accessor)) throw damaged('an accessor is not an object');
-    const count = accessor.count;
-    const component = COMPONENT_BYTES.get(accessor.componentType as number);
-    const size = TYPE_SIZES.get(accessor.type as string);
-    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || !component || !size) {
-      throw damaged('an accessor is not valid');
-    }
-    bytes += count * component * size;
+    const size = accessorSize(accessor);
+    bytes += size.bytes;
     if (bytes > GLB_LIMITS.accessorBytes) {
       throw new ModelError('too-complex', 'the accessors ask for too much memory');
     }
-    counts.push(count);
+    counts.push(size.count);
   }
   return counts;
 }
@@ -186,23 +198,29 @@ const TRIANGLES = 4;
 const STRIP = 5;
 const FAN = 6;
 
+/** The triangles of one primitive for the number of elements it draws. */
+function drawnTriangles(mode: unknown, count: number): number {
+  if (mode === STRIP || mode === FAN) return Math.max(0, count - 2);
+  return mode === TRIANGLES ? Math.floor(count / 3) : 0;
+}
+
+/** The number of elements a primitive draws (its indices, or else its positions), or null when it names none. */
+function drawnElements(entry: Json, accessors: readonly number[]): number | null {
+  const attributes = isObject(entry.attributes) ? entry.attributes : {};
+  const source = entry.indices ?? attributes.POSITION;
+  if (source === undefined) return null;
+  const count = typeof source === 'number' ? accessors[source] : undefined;
+  if (count === undefined) throw damaged('a primitive names an accessor that does not exist');
+  return count;
+}
+
 /** The triangles one mesh draws once. */
 function meshTriangles(mesh: Json, accessors: readonly number[]): number {
   let triangles = 0;
   for (const entry of listOf(mesh, 'primitives')) {
     if (!isObject(entry)) throw damaged('a primitive is not an object');
-    const attributes = isObject(entry.attributes) ? entry.attributes : {};
-    const source = entry.indices ?? attributes.POSITION;
-    const count = typeof source === 'number' ? accessors[source] : undefined;
-    if (count === undefined) {
-      if (entry.indices !== undefined || attributes.POSITION !== undefined) {
-        throw damaged('a primitive names an accessor that does not exist');
-      }
-      continue;
-    }
-    const mode = entry.mode ?? TRIANGLES;
-    if (mode === TRIANGLES) triangles += Math.floor(count / 3);
-    else if (mode === STRIP || mode === FAN) triangles += Math.max(0, count - 2);
+    const count = drawnElements(entry, accessors);
+    if (count !== null) triangles += drawnTriangles(entry.mode ?? TRIANGLES, count);
   }
   return triangles;
 }
