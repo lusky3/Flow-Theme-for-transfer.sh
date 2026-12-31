@@ -93,7 +93,8 @@ interface PackageInfo {
  * build, so that a new dependency cannot ship without its licence.
  */
 export function licensesText(packages: ReadonlyMap<string, PackageRef>): string {
-  const names = [...packages.keys()].toSorted((a, b) => a.localeCompare(b));
+  // oxlint-disable-next-line unicorn/no-array-sort -- the copy is made here; the target has no toSorted
+  const names = [...packages.keys()].sort((a, b) => a.localeCompare(b));
   const covered = names.filter((name) => SHIPPED_ELSEWHERE.has(name));
   const parts = names
     .filter((name) => !SHIPPED_ELSEWHERE.has(name))
