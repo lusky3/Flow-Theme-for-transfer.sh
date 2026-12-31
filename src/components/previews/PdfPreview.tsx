@@ -341,17 +341,42 @@ interface KeyControls {
   readonly pageNumber: number;
   readonly goTo: (pageNumber: number) => void;
   readonly zoomBy: (delta: number) => void;
-  readonly setZoom: (zoom: Zoom) => void;
+  readonly setZoom: React.Dispatch<React.SetStateAction<Zoom>>;
 }
 
 /** A key handler for the page area that runs the action a key stands for. */
 function viewerKeyHandler({ pageNumber, goTo, zoomBy, setZoom }: KeyControls) {
   const actions = new Map<KeyAction, () => void>([
-    ['next', () => goTo(pageNumber + 1)],
-    ['previous', () => goTo(pageNumber - 1)],
-    ['zoomIn', () => zoomBy(ZOOM_STEP)],
-    ['zoomOut', () => zoomBy(-ZOOM_STEP)],
-    ['fit', () => setZoom('fit')],
+    [
+      'next',
+      () => {
+        goTo(pageNumber + 1);
+      },
+    ],
+    [
+      'previous',
+      () => {
+        goTo(pageNumber - 1);
+      },
+    ],
+    [
+      'zoomIn',
+      () => {
+        zoomBy(ZOOM_STEP);
+      },
+    ],
+    [
+      'zoomOut',
+      () => {
+        zoomBy(-ZOOM_STEP);
+      },
+    ],
+    [
+      'fit',
+      () => {
+        setZoom('fit');
+      },
+    ],
   ]);
   return (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -366,9 +391,9 @@ function viewerKeyHandler({ pageNumber, goTo, zoomBy, setZoom }: KeyControls) {
 
 interface PageAreaProps {
   readonly label: string;
-  readonly scrollerRef: (element: HTMLElement | null) => void;
+  readonly scrollerRef: React.RefCallback<HTMLElement>;
   readonly hostRef: React.RefObject<HTMLDivElement | null>;
-  readonly onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
+  readonly onKeyDown: React.KeyboardEventHandler<HTMLElement>;
 }
 
 /** The scrolling area the page is drawn into. */
