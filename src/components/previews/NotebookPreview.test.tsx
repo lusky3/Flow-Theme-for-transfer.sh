@@ -181,6 +181,16 @@ describe('NotebookPreview', () => {
     expect(notebookMarkdown('![x](attachment:a&b.png)', attachments)).toMatch(/<img/);
   });
 
+  it('says how many cells are shown when the text budget runs out', async () => {
+    const cell = {
+      cell_type: 'code',
+      source: 'x'.repeat(79).concat('\n').repeat(500),
+      outputs: [],
+    };
+    await show(book(Array.from({ length: 30 }, () => cell)));
+    expect(screen.getByRole('status')).toHaveTextContent(/first \d of 30 cells/);
+  });
+
   it('says when cells and outputs are left out', async () => {
     const cells = Array.from({ length: 320 }, () => ({ cell_type: 'raw', source: 'row' }));
     await show(book(cells));

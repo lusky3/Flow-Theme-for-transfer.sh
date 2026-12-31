@@ -23,19 +23,28 @@ export type NotebookCell =
 export interface Notebook {
   /** The language of the code cells, in lower case. */
   readonly language: string;
-  /** The first `MAX_CELLS` cells that could be read. */
+  /** The first cells that could be read, up to `MAX_CELLS` and until the text budget ran out. */
   readonly cells: readonly NotebookCell[];
   /** Cells in the file, including the ones that are not kept. */
   readonly totalCells: number;
+  /** True when cells at the end are left out, because of the cell limit or the text budget. */
+  readonly truncated: boolean;
 }
 
 export const MAX_CELLS = 300;
 export const MAX_OUTPUTS = 20;
 export const MAX_OUTPUT_CHARS = 20_000;
 export const MAX_SOURCE_CHARS = 100_000;
+/** All the text shown for a notebook, sources and text outputs together. Pictures do not count. */
+export const MAX_TOTAL_CHARS = 300_000;
 const MAX_LINES = 400;
 
 type Json = Record<string, unknown>;
+
+/** What is left of the text a notebook may show. */
+interface Budget {
+  left: number;
+}
 
 const isRecord = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -73,6 +82,13 @@ export function clip(text: string, maxChars = MAX_OUTPUT_CHARS): string {
   return `${kept}\n… ${left.toLocaleString('en-US')} more characters not shown`;
 }
 
+/** Text cut to the smaller of `limit` and what is left of the budget, which is then spent. */
+function spend(budget: Budget, text: string, limit: number): string {
+  const room = Math.min(limit, budget.left);
+  budget.left -= Math.min(text.length, room);
+  return clip(text, room);
+}
+
 const IMAGE_START = new Map([
   ['image/png', 'iVBORw0KGgo'],
   ['image/jpeg', '/9j/'],
@@ -90,44 +106,49 @@ function imageSrc(value: unknown, mime: string): string | null {
 const mimeLabel = (mime: string) => cleanText(mime).slice(0, 60);
 
 /** What to show for a bundle of the forms one output comes in: a picture, else its plain text, else a note. */
-function bundleOutput(data: unknown): NotebookOutput[] {
+function bundleOutput(data: unknown, budget: Budget): NotebookOutput[] {
   if (!isRecord(data)) return [];
   const image =
     imageSrc(data['image/png'], 'image/png') ?? imageSrc(data['image/jpeg'], 'image/jpeg');
   if (image) return [{ kind: 'image', src: image }];
   const plain = cleanText(textOf(data['text/plain']));
-  if (plain !== '') return [{ kind: 'text', text: clip(plain), stream: 'stdout' }];
+  if (plain !== '')
+    return [{ kind: 'text', text: spend(budget, plain, MAX_OUTPUT_CHARS), stream: 'stdout' }];
   const kinds = Object.keys(data).slice(0, 3).map(mimeLabel);
   if (kinds.length === 0) return [];
   return [{ kind: 'note', text: `Output not shown: ${kinds.join(', ')}.` }];
 }
 
-function streamOutput(output: Json): NotebookOutput[] {
+function streamOutput(output: Json, budget: Budget): NotebookOutput[] {
   const text = cleanText(textOf(output.text));
   if (text === '') return [];
   return [
-    { kind: 'text', text: clip(text), stream: output.name === 'stderr' ? 'stderr' : 'stdout' },
+    {
+      kind: 'text',
+      text: spend(budget, text, MAX_OUTPUT_CHARS),
+      stream: output.name === 'stderr' ? 'stderr' : 'stdout',
+    },
   ];
 }
 
-function errorOutput(output: Json): NotebookOutput[] {
+function errorOutput(output: Json, budget: Budget): NotebookOutput[] {
   const traceback = cleanText(textOf(output.traceback));
   const name = typeof output.ename === 'string' ? output.ename : 'Error';
   const value = typeof output.evalue === 'string' ? output.evalue : '';
   const text = traceback === '' ? cleanText(`${name}: ${value}`) : traceback;
-  return [{ kind: 'text', text: clip(text), stream: 'error' }];
+  return [{ kind: 'text', text: spend(budget, text, MAX_OUTPUT_CHARS), stream: 'error' }];
 }
 
-function toOutputs(raw: unknown): NotebookOutput[] {
+function toOutputs(raw: unknown, budget: Budget): NotebookOutput[] {
   if (!isRecord(raw)) return [];
   switch (raw.output_type) {
     case 'stream':
-      return streamOutput(raw);
+      return streamOutput(raw, budget);
     case 'error':
-      return errorOutput(raw);
+      return errorOutput(raw, budget);
     case 'execute_result':
     case 'display_data':
-      return bundleOutput(raw.data);
+      return bundleOutput(raw.data, budget);
     default:
       return [];
   }
@@ -145,36 +166,43 @@ function attachmentsOf(raw: unknown): Map<string, string> {
   return found;
 }
 
-function sourceOf(cell: Json): string {
+/** The source of a cell, cut to the limit with a line saying how much is left out. */
+function sourceOf(cell: Json, budget: Budget): string {
   const source = textOf(cell.source);
-  return source.length > MAX_SOURCE_CHARS ? source.slice(0, MAX_SOURCE_CHARS) : source;
+  const room = Math.min(MAX_SOURCE_CHARS, budget.left);
+  budget.left -= Math.min(source.length, room);
+  if (source.length <= room) return source;
+  const left = source.length - room;
+  return `${source.slice(0, room)}\n… ${left.toLocaleString('en-US')} more characters not shown`;
 }
 
-function codeCell(cell: Json): NotebookCell {
-  const all = Array.isArray(cell.outputs) ? cell.outputs.flatMap(toOutputs) : [];
+function codeCell(cell: Json, budget: Budget): NotebookCell {
+  const source = sourceOf(cell, budget);
+  const raw = Array.isArray(cell.outputs) ? cell.outputs : [];
+  const all = raw.flatMap((output) => toOutputs(output, budget));
   const count = typeof cell.execution_count === 'number' ? cell.execution_count : null;
   return {
     kind: 'code',
-    source: sourceOf(cell),
+    source,
     count,
     outputs: all.slice(0, MAX_OUTPUTS),
     hiddenOutputs: Math.max(0, all.length - MAX_OUTPUTS),
   };
 }
 
-function toCell(raw: unknown): NotebookCell | null {
+function toCell(raw: unknown, budget: Budget): NotebookCell | null {
   if (!isRecord(raw)) return null;
   switch (raw.cell_type) {
     case 'markdown':
       return {
         kind: 'markdown',
-        source: sourceOf(raw),
+        source: sourceOf(raw, budget),
         attachments: attachmentsOf(raw.attachments),
       };
     case 'code':
-      return codeCell(raw);
+      return codeCell(raw, budget);
     case 'raw':
-      return { kind: 'raw', source: sourceOf(raw) };
+      return { kind: 'raw', source: sourceOf(raw, budget) };
     default:
       return null;
   }
@@ -203,9 +231,18 @@ export function parseNotebook(text: string): Notebook | null {
     return null;
   }
   if (!isRecord(json) || json.nbformat !== 4 || !Array.isArray(json.cells)) return null;
-  const cells = json.cells
-    .slice(0, MAX_CELLS)
-    .map(toCell)
-    .filter((cell): cell is NotebookCell => cell !== null);
-  return { language: languageOf(json.metadata), cells, totalCells: json.cells.length };
+  const budget: Budget = { left: MAX_TOTAL_CHARS };
+  const cells: NotebookCell[] = [];
+  let at = 0;
+  // stop as soon as the text budget is used up: the rest of a huge notebook is never read
+  for (; at < json.cells.length && at < MAX_CELLS && budget.left > 0; at++) {
+    const cell = toCell(json.cells[at], budget);
+    if (cell) cells.push(cell);
+  }
+  return {
+    language: languageOf(json.metadata),
+    cells,
+    totalCells: json.cells.length,
+    truncated: at < json.cells.length,
+  };
 }

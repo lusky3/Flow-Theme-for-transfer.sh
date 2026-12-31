@@ -4,7 +4,6 @@ import { useLoadBody } from '../../hooks/useLoadBody';
 import { useReportPgp } from '../../hooks/useReportPgp';
 import { MAX_TEXT_PREVIEW_BYTES } from '../../lib/preview';
 import {
-  MAX_CELLS,
   parseNotebook,
   type Notebook,
   type NotebookCell,
@@ -150,7 +149,6 @@ function Cell({ cell, language }: { readonly cell: NotebookCell; readonly langua
 
 /** The cells of a notebook, in order, in one box that scrolls and never makes the page wider. */
 export function NotebookView({ notebook }: { readonly notebook: Notebook }) {
-  const more = notebook.totalCells - MAX_CELLS;
   return (
     <PreviewContainer
       variant="bordered"
@@ -159,9 +157,9 @@ export function NotebookView({ notebook }: { readonly notebook: Notebook }) {
       {notebook.cells.map((cell, i) => (
         <Cell key={`c${i}`} cell={cell} language={notebook.language} />
       ))}
-      {more > 0 && (
+      {notebook.truncated && (
         <output className="block text-sm text-gray-600 dark:text-gray-400">
-          Showing the first {MAX_CELLS.toLocaleString('en-US')} of{' '}
+          Showing the first {notebook.cells.length.toLocaleString('en-US')} of{' '}
           {notebook.totalCells.toLocaleString('en-US')} cells. Download the file to see all of it.
         </output>
       )}

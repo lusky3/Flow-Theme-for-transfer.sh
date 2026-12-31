@@ -3,6 +3,8 @@ import {
   MAX_CELLS,
   MAX_OUTPUTS,
   MAX_OUTPUT_CHARS,
+  MAX_SOURCE_CHARS,
+  MAX_TOTAL_CHARS,
   cleanText,
   clip,
   parseNotebook,
@@ -119,6 +121,47 @@ describe('parseNotebook', () => {
     expect(notebook?.totalCells).toBe(450);
   });
 
+  it('stops when all the text shown together reaches the budget', () => {
+    const big = {
+      cell_type: 'code',
+      source: 'x'.repeat(79).concat('\n').repeat(500),
+      outputs: [],
+      execution_count: 1,
+    };
+    const notebook = parseNotebook(book(Array.from({ length: 100 }, () => big)));
+    const shown = notebook?.cells.reduce(
+      (sum, cell) => sum + (cell.kind === 'code' ? cell.source.length : 0),
+      0
+    );
+    expect(notebook?.truncated).toBe(true);
+    expect(notebook?.cells.length).toBeLessThan(9);
+    expect(notebook?.totalCells).toBe(100);
+    expect(shown).toBeLessThan(MAX_TOTAL_CHARS + 200);
+  });
+
+  it('counts text outputs against the budget and not pictures', () => {
+    const text = { output_type: 'stream', text: 'y'.repeat(MAX_OUTPUT_CHARS) };
+    const picture = { output_type: 'display_data', data: { 'image/png': PNG } };
+    const cells = Array.from({ length: 40 }, () => code([text, text]));
+    const notebook = parseNotebook(book(cells));
+    expect(notebook?.truncated).toBe(true);
+    expect(notebook?.cells.length).toBeLessThan(10);
+    const pictures = Array.from({ length: 100 }, () => code([picture], 'p'));
+    expect(parseNotebook(book(pictures))?.truncated).toBe(false);
+  });
+
+  it('says when a source is cut', () => {
+    const cell = parseNotebook(book([code([], 'a'.repeat(MAX_SOURCE_CHARS + 5))]))?.cells[0];
+    expect(cell).toMatchObject({ kind: 'code' });
+    expect(cell?.source.endsWith('… 5 more characters not shown')).toBe(true);
+    expect(cell?.source.startsWith('a'.repeat(MAX_SOURCE_CHARS))).toBe(true);
+  });
+
+  it('shows a whole notebook that is under the budget', () => {
+    const notebook = parseNotebook(book([code([], 'a = 1')]));
+    expect(notebook?.truncated).toBe(false);
+  });
+
   it('keeps the first outputs of a cell and counts the rest', () => {
     const many = Array.from({ length: 30 }, () => ({ output_type: 'stream', text: 'x' }));
     const cell = parseNotebook(book([code(many)]))?.cells[0];
@@ -128,7 +171,7 @@ describe('parseNotebook', () => {
 
   it('cuts a very long source', () => {
     const cell = parseNotebook(book([code([], 'x'.repeat(200_000))]))?.cells[0];
-    expect(cell?.kind === 'code' && cell.source.length).toBe(100_000);
+    expect(cell?.kind === 'code' && cell.source.startsWith('x'.repeat(100_000) + '\n…')).toBe(true);
   });
 
   it('is not hurt by a key named __proto__ or a notebook with a huge nesting of keys', () => {
