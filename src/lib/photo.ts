@@ -84,7 +84,7 @@ export function sniffPhoto(bytes: Uint8Array): PhotoKind | null {
 }
 
 /** A cursor over bytes that answers 0 for anything outside them, so that a short file cannot throw. */
-class Reader {
+export class Reader {
   private readonly view: DataView;
 
   constructor(
@@ -284,14 +284,17 @@ export function orientation(code: number, width: number, height: number): Orient
   }
 }
 
-export type PhotoFailure = 'damaged' | 'too-large' | 'unsupported' | 'timeout' | 'unavailable';
+export type PhotoFailure =
+  'damaged' | 'too-large' | 'unsupported' | 'unsupported-kind' | 'timeout' | 'unavailable';
 
 export class PhotoError extends Error {
   constructor(
     readonly code: PhotoFailure,
     message: string,
     /** The size of a picture that is too large, in pixels. */
-    readonly pixels = 0
+    readonly pixels = 0,
+    /** For `unsupported-kind`: what is unsupported about the file, such as `zstd compression`. */
+    readonly detail = ''
   ) {
     super(message);
   }
@@ -301,8 +304,10 @@ export class PhotoError extends Error {
 export class HeifLoadError extends Error {}
 
 /** What to tell a visitor who cannot see the photo, as the end of "Preview not available: ...". */
-export function failureReason(code: PhotoFailure, pixels = 0, phone = false): string {
+export function failureReason(code: PhotoFailure, pixels = 0, phone = false, detail = ''): string {
   switch (code) {
+    case 'unsupported-kind':
+      return `this kind of TIFF (${detail}) cannot be shown here.`;
     case 'too-large':
       return `this photo has ${megapixels(pixels)} megapixels, and ${megapixels(pixelLimit(phone))} is the most that is shown here.`;
     case 'timeout':

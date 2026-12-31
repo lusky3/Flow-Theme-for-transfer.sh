@@ -115,3 +115,13 @@ describe('the photo worker', () => {
     expect(caught).toBeInstanceOf(HeifLoadError);
   });
 });
+
+describe('the inflate library of utif2', () => {
+  it('is on the worker scope when the worker script is evaluated, before utif2 is', async () => {
+    Reflect.deleteProperty(globalThis, 'pako');
+    vi.resetModules();
+    await import('./photo.worker');
+    const pako = (globalThis as unknown as { pako?: { inflateRaw?: unknown } }).pako;
+    expect(typeof pako?.inflateRaw).toBe('function');
+  });
+});

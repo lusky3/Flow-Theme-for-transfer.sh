@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { photoFixture as fixture } from '../test/photoFixtures';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodePhoto, type Heif, type HeifImage, type PhotoJob } from './photoCodec';
@@ -128,6 +129,26 @@ describe('decodePhoto of a TIFF', () => {
     const cut = fixture('lzw.tif');
     const reply = await decodePhoto(job({ bytes: cut.subarray(0, 8) }), vi.fn());
     expect(reply).toMatchObject({ ok: false, code: 'damaged' });
+  });
+
+  it('refuses a kind it has not verified, naming it, and never draws it', async () => {
+    const bytes = new Uint8Array(readFileSync('e2e/photo-fixtures/tiff/zstd.tif'));
+    const reply = await decodePhoto(job({ bytes }), vi.fn());
+    expect(reply).toEqual({
+      ok: false,
+      code: 'unsupported-kind',
+      pixels: 0,
+      detail: 'zstd compression',
+    });
+    expect(canvases).toHaveLength(0);
+  });
+
+  it('says damaged for a TIFF whose strips are not all in the file', async () => {
+    const bytes = new Uint8Array(readFileSync('e2e/photo-fixtures/tiff/incomplete.tif'));
+    expect(await decodePhoto(job({ bytes }), vi.fn())).toMatchObject({
+      ok: false,
+      code: 'damaged',
+    });
   });
 
   it('says unsupported when the browser has no canvas for a worker', async () => {

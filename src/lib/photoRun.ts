@@ -64,7 +64,7 @@ export function decodeInWorker(
       const reply = event.data;
       finish(() => {
         if (reply.ok) resolve(reply);
-        else reject(new PhotoError(reply.code, 'not decoded', reply.pixels));
+        else reject(new PhotoError(reply.code, 'not decoded', reply.pixels, reply.detail));
       });
     });
     worker.addEventListener('error', () => {

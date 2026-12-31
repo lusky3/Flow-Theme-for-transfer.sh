@@ -5,3 +5,8 @@ declare function importScripts(...urls: string[]): void;
 declare function libheif(options: {
   wasmBinary: ArrayBuffer;
 }): Promise<import('../lib/photoCodec').Heif>;
+
+declare module 'pako' {
+  const pako: { inflateRaw(data: Uint8Array): Uint8Array };
+  export default pako;
+}

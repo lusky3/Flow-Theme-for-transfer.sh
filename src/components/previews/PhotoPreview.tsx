@@ -55,7 +55,12 @@ function refusal(kind: PhotoKind, header: PhotoHeader | null, phone: boolean): s
 
 function reasonOf(error: unknown, phone: boolean): string {
   if (!(error instanceof PhotoError)) return failureReason('damaged');
-  return failureReason(error.code, error.pixels, error.code === 'too-large' ? phone : false);
+  return failureReason(
+    error.code,
+    error.pixels,
+    error.code === 'too-large' ? phone : false,
+    error.detail
+  );
 }
 
 /** What is shown when the viewer was closed before an answer: nothing, and the page ignores it. */

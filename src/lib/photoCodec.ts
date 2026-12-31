@@ -8,6 +8,8 @@ import {
   type PhotoFailure,
   type PhotoFormat,
 } from './photo';
+import { checkComplete, readTiffInfo, unsupportedError } from './tiffInfo';
+import { readRows, toRgba } from './tiffPixels';
 
 /** What the worker is asked to do. The addresses are relative to the worker, so they follow the page under a path prefix. */
 export interface PhotoJob {
@@ -22,7 +24,13 @@ export interface PhotoJob {
 
 export type PhotoReply =
   | { readonly ok: true; readonly blob: Blob; readonly width: number; readonly height: number }
-  | { readonly ok: false; readonly code: PhotoFailure; readonly pixels: number };
+  | {
+      readonly ok: false;
+      readonly code: PhotoFailure;
+      readonly pixels: number;
+      /** For `unsupported-kind`, what is unsupported. */
+      readonly detail?: string;
+    };
 
 /** The part of libheif-js that is used. */
 export interface HeifImage {
@@ -88,18 +96,23 @@ async function decodeHeic(job: PhotoJob, load: HeifLoader): Promise<Raster> {
 
 function decodeTiff(job: PhotoJob): Raster {
   const header = readTiffHeader(job.bytes);
-  if (!header) throw new PhotoError('damaged', 'no header');
+  const info = readTiffInfo(job.bytes);
+  if (!header || !info) throw new PhotoError('damaged', 'no header');
   check(header.width, header.height, job.maxPixels);
+  // a kind that is not on the list of those decoded and checked is refused, never drawn wrong
+  const unsupported = unsupportedError(info);
+  if (unsupported) throw unsupported;
+  checkComplete(info, job.bytes.length);
   const buffer = job.bytes.slice().buffer;
   const ifd = UTIF.decode(buffer)[0];
   if (!ifd) throw new PhotoError('damaged', 'no image');
-  UTIF.decodeImage(buffer, ifd);
-  const rgba = UTIF.toRGBA8(ifd);
+  (ifd as Record<string, unknown>).isLE = job.bytes[0] === 0x49;
+  const rows = readRows(info, ifd, new Uint8Array(buffer));
   // UTIF.js does not turn the picture, so the stored orientation is applied once, when it is drawn
   return {
-    data: new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length),
-    width: ifd.width,
-    height: ifd.height,
+    data: toRgba(info, ifd, rows),
+    width: info.width,
+    height: info.height,
     orient: header.orientation,
   };
 }
@@ -130,7 +143,8 @@ async function render(raster: Raster, maxSide: number): Promise<PhotoReply> {
 
 function failure(error: unknown): PhotoReply {
   if (error instanceof PhotoError) {
-    return { ok: false, code: error.code, pixels: error.pixels };
+    const reply = { ok: false, code: error.code, pixels: error.pixels } as const;
+    return error.detail ? { ...reply, detail: error.detail } : reply;
   }
   return { ok: false, code: 'damaged', pixels: 0 };
 }
