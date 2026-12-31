@@ -1,4 +1,4 @@
-import { builtinDateKind, dateKindOfFormat, formatSerial, type DateKind } from './dates';
+import { builtinFormat, formatNumber, formatOfCode, type CellFormat } from './numberFormat';
 import { MAX_SHEETS, MAX_SHEET_COLUMNS, MAX_SHEET_ROWS, OfficeError } from './office';
 import { decodeEntities, decodeEscapes, tokens, xmlText, type XmlToken } from './xml';
 
@@ -24,8 +24,8 @@ type Parts = ReadonlyMap<string, Uint8Array>;
 /** What is needed from the rest of the workbook to read a cell. */
 interface Context {
   readonly strings: readonly string[];
-  /** For each cell format (by index): the kind of date it shows, or null. */
-  readonly dateKinds: readonly (DateKind | null)[];
+  /** For each cell format (by index): the date, time or percentage it shows, or null for a plain number. */
+  readonly formats: readonly (CellFormat | null)[];
   readonly is1904: boolean;
 }
 
@@ -63,13 +63,13 @@ function readStrings(parts: Parts, path: string): string[] {
   return xml ? Array.from(xml.matchAll(ITEM), (item) => itemText(item[1] ?? '')) : [];
 }
 
-/** The custom number formats of the styles part, by number, as the kind of date each shows. */
-function readNumberFormats(xml: string): Map<number, DateKind | null> {
-  const formats = new Map<number, DateKind | null>();
+/** The custom number formats of the styles part, by number, as what each shows. */
+function readNumberFormats(xml: string): Map<number, CellFormat | null> {
+  const formats = new Map<number, CellFormat | null>();
   for (const token of tokens(xml)) {
     if (token.type === 'open' && token.name === 'numFmt') {
       const code = token.attrs.get('formatCode') ?? '';
-      formats.set(Number(token.attrs.get('numFmtId')), dateKindOfFormat(code));
+      formats.set(Number(token.attrs.get('numFmtId')), formatOfCode(code));
     }
   }
   return formats;
@@ -89,12 +89,12 @@ function readFormatIds(xml: string): number[] {
   return ids;
 }
 
-/** The kind of date each cell format shows, in the order of the `cellXfs` list. */
-function readDateKinds(parts: Parts): (DateKind | null)[] {
+/** What each cell format shows, in the order of the `cellXfs` list. */
+function readCellFormats(parts: Parts): (CellFormat | null)[] {
   const xml = partText(parts, 'xl/styles.xml');
   if (!xml) return [];
   const custom = readNumberFormats(xml);
-  return readFormatIds(xml).map((id) => custom.get(id) ?? builtinDateKind(id));
+  return readFormatIds(xml).map((id) => custom.get(id) ?? builtinFormat(id));
 }
 
 interface SheetRef {
@@ -179,12 +179,13 @@ interface Cell {
 /** Cell types whose text is the stored value as it is. */
 const STORED_TEXT = new Set(['str', 'e', 'd']);
 
-/** The text of a number: a date or time when its format is one, or the number as Excel shows it. */
+/** The text of a number: a date, time or percentage when its format is one, or the number as Excel shows it. */
 function numberText(cell: Cell, context: Context): string {
-  const kind = context.dateKinds.at(cell.style) ?? null;
+  const format = context.formats.at(cell.style) ?? null;
   const isNumber = NUMBER.test(cell.value.trim());
-  const date = kind && isNumber ? formatSerial(Number(cell.value), kind, context.is1904) : null;
-  return date ?? plainNumber(cell.value);
+  const shown =
+    format && isNumber ? formatNumber(Number(cell.value), format, context.is1904) : null;
+  return shown ?? plainNumber(cell.value);
 }
 
 /** The text a finished cell shows. */
@@ -382,7 +383,7 @@ export function readWorkbook(parts: Parts, cut: ReadonlySet<string> = new Set())
   const relationships = readRelationships(partText(parts, 'xl/_rels/workbook.xml.rels'));
   const context: Context = {
     strings: readStrings(parts, relationships.strings),
-    dateKinds: readDateKinds(parts),
+    formats: readCellFormats(parts),
     is1904,
   };
   const sheets: SheetData[] = [];

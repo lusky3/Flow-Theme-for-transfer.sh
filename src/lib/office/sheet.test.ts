@@ -10,7 +10,7 @@ async function read(...args: Parameters<typeof xlsx>): Promise<Workbook> {
   return reply;
 }
 
-const NONE = { strings: [], dateKinds: [], is1904: false };
+const NONE = { strings: [], formats: [], is1904: false };
 
 describe('columnOf', () => {
   it('turns letters into a column number from 0', () => {
@@ -334,5 +334,16 @@ describe('a large sheet', () => {
       files: { 'xl/sharedStrings.xml': new Uint8Array(60 * 1024 * 1024) },
     });
     expect(await readSheetFile(file)).toEqual({ ok: false, code: 'too-large' });
+  });
+});
+
+describe('percentages in a sheet', () => {
+  it('shows 0.155 with the format 0.0% as 15.5%, and the built-in percent formats', async () => {
+    const xml = `<sheetData><row>
+      <c s="3"><v>0.155</v></c><c s="4"><v>0.5</v></c><c s="5"><v>0.12345</v></c>
+      <c s="3"><v>1.2</v></c><c s="3"><v>-0.05</v></c><c s="0"><v>0.155</v></c>
+    </row></sheetData>`;
+    const { sheets } = await read([{ name: 'S', xml }], { styles: ELAPSED_AND_PERCENT });
+    expect(sheets[0].rows[0]).toEqual(['15.5%', '50%', '12.35%', '120.0%', '-5.0%', '0.155']);
   });
 });

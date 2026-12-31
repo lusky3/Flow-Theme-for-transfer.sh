@@ -72,6 +72,16 @@ describe('SheetPreview', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('says above the sheet that number formats and styles are not shown', async () => {
+    run.readInWorker.mockResolvedValue(BOOK);
+    serve(new Uint8Array([1]));
+    render(<SheetPreview {...props} />);
+    await screen.findAllByRole('tab');
+    expect(
+      screen.getByText('Simplified preview: most number formats and styles are not shown')
+    ).toBeInTheDocument();
+  });
+
   it('moves between tabs with the arrow keys, Home and End', async () => {
     run.readInWorker.mockResolvedValue(BOOK);
     serve(new Uint8Array([1]));

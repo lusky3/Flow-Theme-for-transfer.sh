@@ -97,6 +97,9 @@ function SheetView({ result, filename }: OfficeViewProps<Loaded>) {
   const note = sheetNote(sheet);
   return (
     <div className="min-w-0 max-w-full space-y-2">
+      <p className="text-sm text-gray-600 dark:text-gray-400">
+        Simplified preview: most number formats and styles are not shown
+      </p>
       <Tabs sheets={result.sheets} active={active} onSelect={setActive} />
       <div
         role="tabpanel"
