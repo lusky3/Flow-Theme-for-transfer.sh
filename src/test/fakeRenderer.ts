@@ -20,7 +20,13 @@ export class FakeRenderer {
   /** The clock `performance.now` reads in tests that time drawings. */
   static clock = 0;
 
-  readonly gl = { readPixels: () => {}, RGBA: 6408, UNSIGNED_BYTE: 5121 };
+  /** One context for all, so a test can give it the calls of WebGL 2. */
+  static readonly gl: Record<string, unknown> = {
+    readPixels: () => {},
+    RGBA: 6408,
+    UNSIGNED_BYTE: 5121,
+  };
+  readonly gl = FakeRenderer.gl;
 
   constructor() {
     if (FakeRenderer.failing) throw new Error('Error creating WebGL context.');

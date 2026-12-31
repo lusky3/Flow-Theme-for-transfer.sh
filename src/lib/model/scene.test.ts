@@ -250,6 +250,19 @@ describe('a model of many parts on top of each other', () => {
   });
 });
 
+describe('the estimate for the first picture', () => {
+  it('leaves out parts that are behind the camera or off screen', () => {
+    make().show(stackedParts(10_000));
+    // a tall thin frame of parts far to the side of the fitted view
+    const faraway = stackedParts(10_000);
+    faraway.children.forEach((child, i) => child.position.set(i % 2 ? 1e6 : -1e6, 0, 0));
+    make().show(faraway);
+    const ratios = FakeRenderer.made.map((drawn) => drawn.pixelRatio);
+    expect(ratios.at(-2)).toBeLessThan(0.4);
+    expect(ratios.at(-1)).toBeGreaterThanOrEqual(ratios.at(-2) ?? 0);
+  });
+});
+
 describe('drawCost and ratioWithin', () => {
   it('takes one measurement as all pixels, and two as a fixed part and a part that grows with the square', () => {
     expect(drawCost([])).toBeNull();
@@ -341,6 +354,60 @@ describe('the ratio of a picture that is still, and of one that moves', () => {
     scene.zoomBy(0.8);
     scene.rotateBy(0.2, 0);
     expect(renderer().ratios.slice(before)).toEqual([]);
+  });
+
+  describe('where the browser gives a fence (WebGL 2)', () => {
+    const SIGNALED = 1;
+    const EXPIRED = 2;
+    let waits: number;
+    function fenced(expiredFor: number, nullSync = false) {
+      waits = 0;
+      Object.assign(FakeRenderer.gl, {
+        SYNC_GPU_COMMANDS_COMPLETE: 1,
+        ALREADY_SIGNALED: SIGNALED,
+        TIMEOUT_EXPIRED: EXPIRED,
+        fenceSync: () => (nullSync ? null : {}),
+        flush: () => {},
+        deleteSync: () => {},
+        clientWaitSync: () => (waits++ < expiredFor ? EXPIRED : SIGNALED),
+      });
+    }
+    afterEach(() => {
+      for (const key of ['fenceSync', 'flush', 'deleteSync', 'clientWaitSync']) {
+        Reflect.deleteProperty(FakeRenderer.gl, key);
+      }
+    });
+
+    it('polls the fence without blocking, and raises the ratio as it does without one', async () => {
+      fenced(3);
+      FakeRenderer.cost = (ratio) => 20 * ratio ** 2;
+      make().show(model());
+      await settled();
+      expect(waits).toBeGreaterThan(3);
+      expect(renderer().pixelRatio).toBe(2);
+    });
+
+    it('goes on when the browser gives no sync object', async () => {
+      fenced(0, true);
+      FakeRenderer.cost = (ratio) => 20 * ratio ** 2;
+      make().show(model());
+      await settled();
+      expect(renderer().pixelRatio).toBe(2);
+    });
+
+    it('stops polling when the picture is moved or the scene is disposed', async () => {
+      fenced(1_000_000);
+      FakeRenderer.cost = (ratio) => 20 * ratio ** 2;
+      const scene = make();
+      scene.show(model());
+      await vi.advanceTimersByTimeAsync(50);
+      scene.rotatePixels(5, 1);
+      await vi.advanceTimersByTimeAsync(50);
+      const polled = waits;
+      scene.dispose();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(waits).toBeLessThanOrEqual(polled + 1);
+    });
   });
 
   it('stops measuring when the scene is disposed', async () => {

@@ -155,6 +155,19 @@ describe('SheetPreview', () => {
     expect(screen.queryByRole('tab', { name: 'Secret' })).toBeNull();
   });
 
+  it('says it in the singular for one hidden sheet', async () => {
+    run.readInWorker.mockResolvedValue({
+      ok: true,
+      skippedSheets: 0,
+      hiddenSheets: 1,
+      sheets: [sheet('Open', [['a']])],
+    });
+    serve(new Uint8Array([1]));
+    render(<SheetPreview {...props} />);
+    expect(await screen.findByText('1 hidden sheet is not shown.')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Secret' })).toBeNull();
+  });
+
   it('names a tab without a name by its place', async () => {
     run.readInWorker.mockResolvedValue({
       ok: true,
