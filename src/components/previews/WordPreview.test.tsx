@@ -72,10 +72,11 @@ describe('WordPreview', () => {
   });
 
   it('shows nothing from a run that was stopped, even if it ends later', async () => {
-    const later: { resolve: (value: typeof RESULT) => void } = { resolve: () => undefined };
     run.convertInWorker.mockReturnValue(
       new Promise<typeof RESULT>((resolve) => {
-        later.resolve = resolve;
+        setTimeout(() => {
+          resolve(RESULT);
+        }, 300);
       })
     );
     serve(new Uint8Array([1]));
@@ -84,8 +85,7 @@ describe('WordPreview', () => {
       expect(run.convertInWorker).toHaveBeenCalled();
     });
     view.unmount();
-    later.resolve(RESULT);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 450));
     expect(screen.queryByRole('heading')).toBeNull();
   });
 

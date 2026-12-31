@@ -58,36 +58,51 @@ function reasonOf(error: unknown, phone: boolean): string {
   return failureReason(error.code, error.pixels, error.code === 'too-large' ? phone : false);
 }
 
+/** What is shown when the viewer was closed before an answer: nothing, and the page ignores it. */
+const STOPPED: Shown = { status: 'working' };
+
+/** True when the viewer was closed, so that nothing more is started. */
+const isStopped = (signal: AbortSignal): boolean => signal.aborted;
+
+/** The worker decodes the same bytes. The picture it makes is revoked with the others. */
+async function decodeShown(
+  kind: PhotoKind,
+  bytes: Uint8Array,
+  signal: AbortSignal,
+  owned: string[],
+  pages: number
+): Promise<Shown> {
+  if (kind.format === 'other') return { status: 'failed', reason: failureReason('damaged') };
+  try {
+    const decoded = await decodeInWorker(kind.format, bytes, signal);
+    if (isStopped(signal)) return STOPPED;
+    const src = URL.createObjectURL(decoded.blob);
+    owned.push(src);
+    return { status: 'ready', src, pages };
+  } catch (error) {
+    return { status: 'failed', reason: reasonOf(error, isPhone()) };
+  }
+}
+
 /**
  * Shows a photo that is already in the page: the browser first, through a blob address (some show
  * HEIC or TIFF themselves), then a Web Worker that decodes the same bytes. The blob addresses are
  * revoked when they are no longer needed, and the worker is stopped on unmount.
  */
 async function show(bytes: Uint8Array, signal: AbortSignal, owned: string[]): Promise<Shown> {
-  const phone = isPhone();
   const kind = sniffPhoto(bytes);
   if (!kind) return { status: 'failed', reason: failureReason('damaged') };
   const header = headerOf(kind, bytes);
-  const refused = refusal(kind, header, phone);
+  const refused = refusal(kind, header, isPhone());
   if (refused) return { status: 'failed', reason: refused };
-  const pages = header?.pages ?? 1;
   const own = URL.createObjectURL(new Blob([bytes as BlobPart], { type: kind.mime }));
   owned.push(own);
+  const pages = header?.pages ?? 1;
   const shownByBrowser = await browserShows(own);
-  if (shownByBrowser && !signal.aborted) return { status: 'ready', src: own, pages };
+  if (shownByBrowser && !isStopped(signal)) return { status: 'ready', src: own, pages };
   URL.revokeObjectURL(own);
   // the viewer was closed while the browser was trying: nothing more is started
-  if (signal.aborted) return { status: 'working' };
-  if (kind.format === 'other') return { status: 'failed', reason: failureReason('damaged') };
-  try {
-    const decoded = await decodeInWorker(kind.format, bytes, signal);
-    if (signal.aborted) return { status: 'working' };
-    const src = URL.createObjectURL(decoded.blob);
-    owned.push(src);
-    return { status: 'ready', src, pages };
-  } catch (error) {
-    return { status: 'failed', reason: reasonOf(error, phone) };
-  }
+  return isStopped(signal) ? STOPPED : decodeShown(kind, bytes, signal, owned, pages);
 }
 
 function useShown(bytes: Uint8Array): Shown {

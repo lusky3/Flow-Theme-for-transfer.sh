@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import type { ComponentType } from 'react';
 import { useLoadBody } from '../../hooks/useLoadBody';
-import { useOfficeRun } from '../../hooks/useOfficeRun';
+import { useOfficeRun, type OfficeResult, type OfficeRunner } from '../../hooks/useOfficeRun';
 import { MAX_OFFICE_BYTES } from '../../lib/preview';
 import type { OfficeFormat } from '../../lib/office/office';
 import { GenericPreview } from './GenericPreview';
@@ -9,31 +9,45 @@ import type { ViewerProps } from './registry';
 
 const TOO_BIG = `this file is larger than ${MAX_OFFICE_BYTES / (1024 * 1024)} MB.`;
 
-interface LoaderProps<R> extends ViewerProps {
-  readonly format: OfficeFormat;
-  /** Reads the bytes in a worker. A function of the module, so that it never changes. */
-  readonly run: (bytes: Uint8Array, signal: AbortSignal) => Promise<R>;
-  readonly children: (result: R) => ReactNode;
+/** What a viewer of the read file is given. */
+export interface OfficeViewProps<R> {
+  readonly result: R;
+  readonly filename: string;
 }
 
-interface RunProps<R> extends LoaderProps<R> {
+interface LoaderProps<F extends OfficeRunner> extends ViewerProps {
+  readonly format: OfficeFormat;
+  /** Reads the bytes in a worker. */
+  readonly run: F;
+  /** Shows what was read. */
+  readonly view: ComponentType<OfficeViewProps<OfficeResult<F>>>;
+}
+
+interface RunProps<F extends OfficeRunner> extends LoaderProps<F> {
   readonly bytes: Uint8Array;
 }
 
-function Run<R>({ bytes, format, run, children, filename, contentType }: RunProps<R>) {
+function Run<F extends OfficeRunner>({
+  bytes,
+  format,
+  run,
+  view: View,
+  filename,
+  contentType,
+}: RunProps<F>) {
   const state = useOfficeRun(bytes, format, run);
   if (state.status === 'working') return <PreviewLoading />;
   if (state.status === 'failed') {
     return <GenericPreview filename={filename} contentType={contentType} reason={state.reason} />;
   }
-  return <>{children(state.result)}</>;
+  return <View result={state.result} filename={filename} />;
 }
 
 /**
  * The part that Word and Excel viewers share: one GET, the size cap, then the worker that reads the
  * file. Whatever fails is the "Preview not available" card with its reason.
  */
-export function OfficeLoader<R>(props: LoaderProps<R>) {
+export function OfficeLoader<F extends OfficeRunner>(props: LoaderProps<F>) {
   const { url, filename, contentType, onGone } = props;
   const body = useLoadBody(url, 'bytes', onGone);
   const card = (reason: string) => (

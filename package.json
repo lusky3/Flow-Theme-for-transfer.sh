@@ -29,7 +29,7 @@
     "dompurify": "^3.5.2",
     "libheif-js": "1.23.7",
     "lucide-react": "^1.95.0",
-    "mammoth": "^1.13.1",
+    "mammoth": "1.13.1",
     "pdfjs-dist": "6.5.438",
     "prism-react-renderer": "^2.4.1",
     "prismjs": "1.30.0",

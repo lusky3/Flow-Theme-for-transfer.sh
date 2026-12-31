@@ -11,6 +11,48 @@ const encoder = new TextEncoder();
 const bytesOf = (content: Content): Uint8Array =>
   typeof content === 'string' ? encoder.encode(content) : content;
 
+/** The local header of a file and the record of the central directory for it (`offset` is where the header is). */
+function headers(
+  name: string,
+  data: Uint8Array,
+  packed: Uint8Array,
+  method: number,
+  offset: number
+) {
+  const nameBytes = encoder.encode(name);
+  const local = new Uint8Array(30 + nameBytes.length);
+  const lv = new DataView(local.buffer);
+  lv.setUint32(0, 0x04034b50, true);
+  lv.setUint16(4, 20, true);
+  lv.setUint16(8, method, true);
+  lv.setUint32(18, packed.length, true);
+  lv.setUint32(22, data.length, true);
+  lv.setUint16(26, nameBytes.length, true);
+  local.set(nameBytes, 30);
+  const entry = new Uint8Array(46 + nameBytes.length);
+  const ev = new DataView(entry.buffer);
+  ev.setUint32(0, 0x02014b50, true);
+  ev.setUint16(4, 20, true);
+  ev.setUint16(6, 20, true);
+  ev.setUint16(10, method, true);
+  ev.setUint32(20, packed.length, true);
+  ev.setUint32(24, data.length, true);
+  ev.setUint16(28, nameBytes.length, true);
+  ev.setUint32(42, offset, true);
+  entry.set(nameBytes, 46);
+  return { local, entry };
+}
+
+function join(chunks: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
+}
+
 /** A ZIP of the given files. The sizes in its headers are the true ones. */
 export function zipOf(
   files: Readonly<Record<string, Content>>,
@@ -22,47 +64,23 @@ export function zipOf(
   for (const [name, content] of Object.entries(files)) {
     const data = bytesOf(content);
     const packed = options.store ? data : new Uint8Array(deflateRawSync(data));
-    const nameBytes = encoder.encode(name);
-    const local = new Uint8Array(30 + nameBytes.length);
-    const lv = new DataView(local.buffer);
-    lv.setUint32(0, 0x04034b50, true);
-    lv.setUint16(4, 20, true);
-    lv.setUint16(8, options.store ? 0 : 8, true);
-    lv.setUint32(18, packed.length, true);
-    lv.setUint32(22, data.length, true);
-    lv.setUint16(26, nameBytes.length, true);
-    local.set(nameBytes, 30);
-    const entry = new Uint8Array(46 + nameBytes.length);
-    const ev = new DataView(entry.buffer);
-    ev.setUint32(0, 0x02014b50, true);
-    ev.setUint16(4, 20, true);
-    ev.setUint16(6, 20, true);
-    ev.setUint16(10, options.store ? 0 : 8, true);
-    ev.setUint32(20, packed.length, true);
-    ev.setUint32(24, data.length, true);
-    ev.setUint16(28, nameBytes.length, true);
-    ev.setUint32(42, offset, true);
-    entry.set(nameBytes, 46);
+    const { local, entry } = headers(name, data, packed, options.store ? 0 : 8, offset);
     body.push(local, packed);
     directory.push(entry);
     offset += local.length + packed.length;
   }
-  const size = directory.reduce((sum, entry) => sum + entry.length, 0);
   const end = new Uint8Array(22);
   const dv = new DataView(end.buffer);
   dv.setUint32(0, 0x06054b50, true);
   dv.setUint16(8, directory.length, true);
   dv.setUint16(10, directory.length, true);
-  dv.setUint32(12, size, true);
+  dv.setUint32(
+    12,
+    directory.reduce((sum, entry) => sum + entry.length, 0),
+    true
+  );
   dv.setUint32(16, offset, true);
-  const all = [...body, ...directory, end];
-  const out = new Uint8Array(all.reduce((sum, chunk) => sum + chunk.length, 0));
-  let at = 0;
-  for (const chunk of all) {
-    out.set(chunk, at);
-    at += chunk.length;
-  }
-  return out;
+  return join([...body, ...directory, end]);
 }
 
 /** A 1 by 1 PNG, and a minimal JPEG start, for pictures in a document. */

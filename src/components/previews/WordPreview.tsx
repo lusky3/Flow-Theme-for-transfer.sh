@@ -3,7 +3,7 @@ import { MAX_DOC_CHARS } from '../../lib/office/office';
 import { cleanWordHtml } from '../../lib/office/wordHtml';
 import type { WordResult } from '../../lib/office/wordCodec';
 import { convertInWorker } from '../../lib/wordRun';
-import { OfficeLoader } from './OfficeLoader';
+import { OfficeLoader, type OfficeViewProps } from './OfficeLoader';
 import { PreviewContainer } from './PreviewContainer';
 import type { ViewerProps } from './registry';
 
@@ -27,13 +27,7 @@ export function wordNote(result: WordResult): string | null {
       );
 }
 
-function WordView({
-  result,
-  filename,
-}: {
-  readonly result: WordResult;
-  readonly filename: string;
-}) {
+function WordView({ result, filename }: OfficeViewProps<WordResult>) {
   const html = useMemo(() => cleanWordHtml(result.html), [result.html]);
   const note = wordNote(result);
   return (
@@ -58,9 +52,5 @@ function WordView({
 
 /** A `.docx` file as simple HTML: headings, lists, tables and pictures, cleaned before it is shown. */
 export function WordPreview(props: ViewerProps) {
-  return (
-    <OfficeLoader {...props} format="word" run={convertInWorker}>
-      {(result) => <WordView result={result} filename={props.filename} />}
-    </OfficeLoader>
-  );
+  return <OfficeLoader {...props} format="word" run={convertInWorker} view={WordView} />;
 }

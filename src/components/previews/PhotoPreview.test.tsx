@@ -130,10 +130,11 @@ describe('PhotoPreview: the order of the attempts', () => {
   });
 
   it('makes no address for a picture that finished after the viewer closed', async () => {
-    let finish: (value: { blob: Blob; width: number; height: number }) => void = () => undefined;
     run.decodeInWorker.mockReturnValue(
       new Promise((resolve) => {
-        finish = resolve;
+        setTimeout(() => {
+          resolve({ blob: new Blob(['x']), width: 1, height: 1 });
+        }, 300);
       })
     );
     serve(fixture('plain.heic'));
@@ -142,8 +143,7 @@ describe('PhotoPreview: the order of the attempts', () => {
       expect(run.decodeInWorker).toHaveBeenCalled();
     });
     view.unmount();
-    finish({ blob: new Blob(['x']), width: 1, height: 1 });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 450));
     expect(created).toHaveLength(1);
   });
 

@@ -1,10 +1,10 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useState, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react';
 import { MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from '../../lib/office/office';
 import type { SheetData } from '../../lib/office/sheet';
 import type { SheetReply } from '../../lib/office/sheetCodec';
 import { readInWorker } from '../../lib/sheetRun';
 import { DataTable } from './DataTable';
-import { OfficeLoader } from './OfficeLoader';
+import { OfficeLoader, type OfficeViewProps } from './OfficeLoader';
 import type { ViewerProps } from './registry';
 
 const count = (n: number) => n.toLocaleString('en-US');
@@ -29,7 +29,7 @@ const TAB =
 interface TabsProps {
   readonly sheets: readonly SheetData[];
   readonly active: number;
-  readonly onSelect: (index: number) => void;
+  readonly onSelect: Dispatch<SetStateAction<number>>;
 }
 
 /** The keys that move between tabs: the arrows, Home and End. */
@@ -86,7 +86,7 @@ function Tabs({ sheets, active, onSelect }: TabsProps) {
 
 type Loaded = Extract<SheetReply, { ok: true }>;
 
-function SheetView({ result, filename }: { readonly result: Loaded; readonly filename: string }) {
+function SheetView({ result, filename }: OfficeViewProps<Loaded>) {
   const [active, setActive] = useState(0);
   const sheet = result.sheets.at(active);
   if (!sheet) {
@@ -120,9 +120,5 @@ function SheetView({ result, filename }: { readonly result: Loaded; readonly fil
 
 /** An `.xlsx` file as one tab per sheet, each a table; only the open tab is on the page. */
 export function SheetPreview(props: ViewerProps) {
-  return (
-    <OfficeLoader {...props} format="sheet" run={readInWorker}>
-      {(result) => <SheetView result={result} filename={props.filename} />}
-    </OfficeLoader>
-  );
+  return <OfficeLoader {...props} format="sheet" run={readInWorker} view={SheetView} />;
 }
