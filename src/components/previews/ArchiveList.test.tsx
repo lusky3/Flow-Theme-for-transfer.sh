@@ -58,7 +58,7 @@ describe('ArchiveList', () => {
   it('shows a right-to-left override and control characters as code points, as plain text', () => {
     const { container } = render(
       <ArchiveList
-        listing={listing([entry({ name: `doc${RLO}fdp.exe` }), entry({ name: `<b>x</b>${BEL}` })])}
+        listing={listing([entry({ name: `doc${RLO}fdp.exe` }), entry({ name: '<b>x</b>' + BEL })])}
         filename="a.zip"
       />
     );

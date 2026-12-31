@@ -56,6 +56,9 @@ export class HttpStatusError extends Error {
   }
 }
 
+/** Reads an archive, and stops when the signal it is given aborts. */
+export type ListTask = (signal: AbortSignal) => Promise<ArchiveListing>;
+
 /** Random access to the bytes of a file: `end` is exclusive. */
 export interface ByteSource {
   readonly size: number;

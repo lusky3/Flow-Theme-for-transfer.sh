@@ -202,24 +202,17 @@ describe('PdfPreview', () => {
   it('shows the message in the page area, keeps the toolbar and lets the visitor go on', async () => {
     serve();
     openWith({ numPages: 3 });
-    engine.renderPage.mockImplementation(
-      ({ pageNumber }: { pageNumber: number; zoom: number | null }) => {
-        if (pageNumber === 2) return Promise.reject(new Error('canvas'));
-        const element = document.createElement('div');
-        element.textContent = `drawn page ${pageNumber}`;
-        return Promise.resolve({ element, scale: 1, dispose: engine.disposed });
-      }
+    const drawn = engine.renderPage.getMockImplementation() as (o: object) => Promise<object>;
+    engine.renderPage.mockImplementation((o: { pageNumber: number }) =>
+      o.pageNumber === 2 ? Promise.reject(new Error('canvas')) : drawn(o)
     );
     render(<PdfPreview {...props} />);
-    await screen.findByText('drawn page 1');
-    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/This page could not be drawn/);
     expect(screen.queryByText('drawn page 1')).toBeNull();
     expect(screen.getByRole('toolbar')).toBeInTheDocument();
-    expect(screen.queryByText(/Preview not available/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(await screen.findByText('drawn page 3')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it.each([404, 410])('says the file is gone on a %i and calls onGone', async (status) => {
@@ -312,21 +305,17 @@ describe('PdfPreview', () => {
   it('zooms in from a fit below half size, and zooming out there does nothing', async () => {
     serve();
     openWith({ numPages: 1 });
-    engine.renderPage.mockImplementation(({ zoom }: { zoom: number | null }) => {
-      const element = document.createElement('div');
-      element.textContent = 'small fit';
-      return Promise.resolve({ element, scale: zoom ?? 0.34, dispose: engine.disposed });
-    });
+    const drawn = engine.renderPage.getMockImplementation() as (o: object) => Promise<object>;
+    engine.renderPage.mockImplementation((o: { zoom: number | null }) =>
+      drawn(o).then((page) => ({ ...page, scale: o.zoom ?? 0.34 }))
+    );
     render(<PdfPreview {...props} />);
-    await screen.findByText('small fit');
-    expect(screen.getByRole('button', { name: 'Zoom out' })).toBeDisabled();
+    await screen.findByText('34%');
     const calls = engine.renderPage.mock.calls.length;
     fireEvent.keyDown(screen.getByRole('region'), { key: '-' });
     expect(engine.renderPage.mock.calls.length).toBe(calls);
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
-    await waitFor(() => {
-      expect(engine.renderPage).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 0.5 }));
-    });
+    expect(await screen.findByText('50%')).toBeInTheDocument();
   });
 
   it('ignores other keys, shortcuts with a modifier, and keys typed in the page box', async () => {

@@ -4,6 +4,7 @@ import {
   ArchiveLimitError,
   HttpStatusError,
   type ArchiveListing,
+  type ListTask,
 } from '../lib/archive/types';
 import { GONE_REASON, UNREACHABLE_REASON } from './useLoadFailure';
 
@@ -35,7 +36,7 @@ function explain(error: unknown, timedOut: boolean): { reason: string; gone: boo
  * `list` changes, and after `timeoutMs`. A 404 or 410 calls `onGone` so the page can refresh its limits.
  */
 export function useArchiveListing(
-  list: (signal: AbortSignal) => Promise<ArchiveListing>,
+  list: ListTask,
   timeoutMs: number,
   onGone?: () => void
 ): ListingState {

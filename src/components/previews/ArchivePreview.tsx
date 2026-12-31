@@ -8,7 +8,7 @@ import {
   ArchiveFormatError,
   DEFAULT_LIMITS,
   HttpStatusError,
-  type ArchiveListing,
+  type ListTask,
 } from '../../lib/archive/types';
 import { listZip } from '../../lib/archive/zip';
 import { MAX_LIMITED_ARCHIVE_BYTES, archiveFamily } from '../../lib/preview';
@@ -26,7 +26,7 @@ interface CommonProps {
 }
 
 interface ListedProps extends CommonProps {
-  readonly list: (signal: AbortSignal) => Promise<ArchiveListing>;
+  readonly list: ListTask;
 }
 
 /** Runs the listing and shows how it went: loading, the list, or the card with the reason. */
@@ -98,6 +98,27 @@ function WholeListed({
   return <Listed list={list} {...rest} />;
 }
 
+type Plan =
+  | { readonly how: 'card'; readonly reason: string }
+  | { readonly how: 'whole' }
+  | { readonly how: 'parts'; readonly size: number };
+
+const TOO_LARGE = 'this file has a download limit and is too large to list (over 25 MB).';
+
+/** How to read the file, from what is known of it: in parts, in one GET, or not at all. */
+function plan(whole: boolean, url: string, family: Family | null, size: number | undefined): Plan {
+  if (!family) return { how: 'card', reason: 'this is not a kind of archive that can be listed.' };
+  const known = size !== undefined && Number.isFinite(size) && size > 0;
+  if (url.startsWith('blob:')) return { how: 'whole' };
+  if (whole)
+    return known && size <= MAX_LIMITED_ARCHIVE_BYTES
+      ? { how: 'whole' }
+      : { how: 'card', reason: TOO_LARGE };
+  return known
+    ? { how: 'parts', size }
+    : { how: 'card', reason: 'the size of the file is not known.' };
+}
+
 /**
  * The names, sizes and dates of what is inside a ZIP, TAR or gzip file. Nothing is unpacked. A file
  * with no download limit is read in a few small parts; one with a limit (or one that is already in
@@ -112,36 +133,13 @@ export function ArchivePreview({
   onGone,
 }: ViewerProps) {
   // Whether to read in parts is decided once: a file that then uses its last download stays listed.
-  const [whole] = useState(() => limited || url.startsWith('blob:'));
+  const [whole] = useState(() => limited);
   const family = archiveFamily(filename);
-  const known = size !== undefined && Number.isFinite(size) && size >= 0;
-  const card = (reason: string) => (
-    <GenericPreview filename={filename} contentType={contentType} reason={reason} />
-  );
-  if (!family) return card('this is not a kind of archive that can be listed.');
-  if (whole && !url.startsWith('blob:') && !(known && size <= MAX_LIMITED_ARCHIVE_BYTES)) {
-    return card('this file has a download limit and is too large to list (over 25 MB).');
+  const how = plan(whole, url, family, size);
+  const common = { filename, contentType, onGone };
+  if (how.how === 'card') {
+    return <GenericPreview filename={filename} contentType={contentType} reason={how.reason} />;
   }
-  if (whole) {
-    return (
-      <Whole
-        url={url}
-        family={family}
-        filename={filename}
-        contentType={contentType}
-        onGone={onGone}
-      />
-    );
-  }
-  if (!known || size === 0) return card('the size of the file is not known.');
-  return (
-    <Streamed
-      url={url}
-      family={family}
-      size={size}
-      filename={filename}
-      contentType={contentType}
-      onGone={onGone}
-    />
-  );
+  if (how.how === 'whole') return <Whole url={url} family={family as Family} {...common} />;
+  return <Streamed url={url} family={family as Family} size={how.size} {...common} />;
 }

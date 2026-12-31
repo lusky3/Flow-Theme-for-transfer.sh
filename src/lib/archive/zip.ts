@@ -74,6 +74,15 @@ async function readZip64(source: ByteSource, tail: Tail, locatorAt: number): Pro
   return view(bytes);
 }
 
+/** True when a field of the end record holds the marker that says its real value is in the ZIP64 record. */
+function usesZip64(data: DataView, at: number): boolean {
+  return (
+    data.getUint32(at + 12, true) === 0xffffffff ||
+    data.getUint32(at + 16, true) === 0xffffffff ||
+    data.getUint16(at + 10, true) === 0xffff
+  );
+}
+
 /** Where the central directory is, from the end record and, for ZIP64, its extra record. */
 async function locateDirectory(source: ByteSource, tail: Tail): Promise<Directory> {
   const at = findEndRecord(tail.bytes);
@@ -81,10 +90,10 @@ async function locateDirectory(source: ByteSource, tail: Tail): Promise<Director
   const size32 = data.getUint32(at + 12, true);
   const offset32 = data.getUint32(at + 16, true);
   const hasLocator = at >= LOCATOR_SIZE && data.getUint32(at - LOCATOR_SIZE, true) === LOCATOR_SIG;
-  const needs64 =
-    size32 === 0xffffffff || offset32 === 0xffffffff || data.getUint16(at + 10, true) === 0xffff;
-  if (!hasLocator && !needs64) return { offset: offset32, size: size32 };
-  if (!hasLocator) throw new ArchiveFormatError('the ZIP64 locator is missing.');
+  if (!hasLocator) {
+    if (usesZip64(data, at)) throw new ArchiveFormatError('the ZIP64 locator is missing.');
+    return { offset: offset32, size: size32 };
+  }
   const record = await readZip64(source, tail, at - LOCATOR_SIZE);
   const size = u64(record, 40);
   const offset = u64(record, 48);

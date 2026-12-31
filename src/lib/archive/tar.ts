@@ -33,7 +33,7 @@ function readNumber(block: Uint8Array, from: number, length: number): number | n
   }
   const digits = text.decode(field(block, from, length)).trim();
   if (digits === '') return 0;
-  return /^[0-7]+$/.test(digits) ? Number.parseInt(digits, 8) : null;
+  return [...digits].every((c) => c >= '0' && c <= '7') ? Number.parseInt(digits, 8) : null;
 }
 
 /** The sum of the header bytes with the checksum field counted as spaces. */
@@ -87,13 +87,24 @@ function withPax(overrides: Overrides, pax: Map<string, string>): Overrides {
   return next;
 }
 
+const TYPE_KINDS = new Map<string, ArchiveEntry['kind']>([
+  ['0', 'file'],
+  ['\0', 'file'],
+  ['7', 'file'],
+  ['5', 'directory'],
+  ['1', 'link'],
+  ['2', 'link'],
+]);
+
 function entryKind(type: string, name: string): ArchiveEntry['kind'] {
-  if (type === '5' || (name.endsWith('/') && 'x\0'.includes(type))) return 'directory';
-  if (type === '1' || type === '2') return 'link';
-  return type === '0' || type === '\0' || type === '7' ? 'file' : 'other';
+  const kind = TYPE_KINDS.get(type) ?? 'other';
+  return kind === 'file' && name.endsWith('/') ? 'directory' : kind;
 }
 
 /** Types that carry no data, whatever the size field says (a hard link names a file, it does not hold it). */
+/** Headers that describe the next entry instead of being one: extended (`x`, `g`), GNU long name and link name. */
+const META_TYPES = new Set(['x', 'g', 'L', 'K']);
+
 const NO_DATA_TYPES = new Set(['1', '2', '3', '4', '5', '6']);
 
 interface Header {
@@ -175,12 +186,42 @@ async function readMeta(reader: ByteReader, size: number): Promise<Uint8Array | 
 
 const STOPPED_EARLY = 'The archive ends early: it may be cut short or damaged.';
 
+interface State {
+  overrides: Overrides;
+  first: boolean;
+}
+
+/** An extended header or GNU long name: what it says applies to the next entry. */
+async function applyMeta(reader: ByteReader, header: Header, state: State): Promise<string | null> {
+  const data = await readMeta(reader, header.size);
+  if (!data) return STOPPED_EARLY;
+  if (header.type === 'x') state.overrides = withPax(state.overrides, parsePax(data));
+  if (header.type === 'L') {
+    state.overrides = { ...state.overrides, path: text.decode(field(data, 0, data.length)) };
+  }
+  return null;
+}
+
+/** An entry: it is counted, then its data is skipped. */
+async function addEntry(
+  reader: ByteReader,
+  header: Header,
+  collector: Collector,
+  state: State
+): Promise<string | null> {
+  collector.add(toEntry(header, state.overrides));
+  const data = NO_DATA_TYPES.has(header.type) ? 0 : (state.overrides.size ?? header.size);
+  state.overrides = {};
+  const padded = Math.ceil(data / BLOCK) * BLOCK;
+  return (await reader.skip(padded)) < padded ? STOPPED_EARLY : null;
+}
+
 /** Handles one block. Returns a note when reading has to stop, `true` at the end of the archive. */
 async function step(
   reader: ByteReader,
   block: Uint8Array,
   collector: Collector,
-  state: { overrides: Overrides; first: boolean }
+  state: State
 ): Promise<string | true | null> {
   if (isZero(block)) return true;
   const header = isTarHeader(block) ? parseHeader(block) : null;
@@ -189,20 +230,9 @@ async function step(
     return STOPPED_EARLY;
   }
   state.first = false;
-  if ('xgLK'.includes(header.type)) {
-    const data = await readMeta(reader, header.size);
-    if (!data) return STOPPED_EARLY;
-    if (header.type === 'x') state.overrides = withPax(state.overrides, parsePax(data));
-    if (header.type === 'L')
-      state.overrides = { ...state.overrides, path: text.decode(field(data, 0, data.length)) };
-    return null;
-  }
-  const entry = toEntry(header, state.overrides);
-  collector.add(entry);
-  const data = NO_DATA_TYPES.has(header.type) ? 0 : (state.overrides.size ?? header.size);
-  state.overrides = {};
-  const padded = Math.ceil(data / BLOCK) * BLOCK;
-  return (await reader.skip(padded)) < padded ? STOPPED_EARLY : null;
+  return META_TYPES.has(header.type)
+    ? applyMeta(reader, header, state)
+    : addEntry(reader, header, collector, state);
 }
 
 const TIME_NOTE = 'Reading took too long, so the list is incomplete.';
@@ -220,25 +250,42 @@ export async function listTar(
   signal?: AbortSignal
 ): Promise<ArchiveListing> {
   const collector = new Collector(limits.maxEntries);
-  const state = { overrides: {} as Overrides, first: true };
+  const state: State = { overrides: {}, first: true };
   try {
     for (;;) {
-      if (collector.full) {
-        return collector.listing(
-          `Only the first ${limits.maxEntries.toLocaleString('en-US')} entries are read, so the list is incomplete.`
-        );
-      }
-      const block = await reader.take(BLOCK);
-      if (block.length < BLOCK)
-        return collector.listing(block.length === 0 ? undefined : STOPPED_EARLY);
-      const result = await step(reader, block, collector, state);
-      if (result === true) return collector.listing();
-      if (result !== null) return collector.listing(result);
+      const done = await readNext(reader, limits, collector, state);
+      if (done) return done;
     }
   } catch (error) {
-    if (error instanceof StreamLimitError) return collector.listing(LIMIT_NOTE);
-    if (signal?.aborted && collector.count > 0) return collector.listing(TIME_NOTE);
-    if (error instanceof ArchiveFormatError || collector.count === 0) throw error;
-    return collector.listing(STOPPED_EARLY);
+    return recover(error, collector, signal);
   }
+}
+
+/** Reads one more block. Returns the finished list when reading is over, or null to go on. */
+async function readNext(
+  reader: ByteReader,
+  limits: ArchiveLimits,
+  collector: Collector,
+  state: State
+): Promise<ArchiveListing | null> {
+  if (collector.full) {
+    const first = limits.maxEntries.toLocaleString('en-US');
+    return collector.listing(
+      `Only the first ${first} entries are read, so the list is incomplete.`
+    );
+  }
+  const block = await reader.take(BLOCK);
+  if (block.length < BLOCK)
+    return collector.listing(block.length === 0 ? undefined : STOPPED_EARLY);
+  const result = await step(reader, block, collector, state);
+  if (result === true) return collector.listing();
+  return result === null ? null : collector.listing(result);
+}
+
+/** What a failure while reading means for the list: a limit or a time out ends it, a damaged end shortens it. */
+function recover(error: unknown, collector: Collector, signal?: AbortSignal): ArchiveListing {
+  if (error instanceof StreamLimitError) return collector.listing(LIMIT_NOTE);
+  if (signal?.aborted && collector.count > 0) return collector.listing(TIME_NOTE);
+  if (error instanceof ArchiveFormatError || collector.count === 0) throw error;
+  return collector.listing(STOPPED_EARLY);
 }
