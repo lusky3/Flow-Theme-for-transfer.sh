@@ -3,7 +3,10 @@ import {
   TimeoutError,
   buildLinks,
   renderPage,
+  MAX_CANVAS_SIDE,
   canvasOutputScale,
+  fitScale,
+  nextZoom,
   clampZoom,
   safeLinkUrl,
   withTimeout,
@@ -50,6 +53,51 @@ describe('canvasOutputScale', () => {
     const scale = canvasOutputScale(1000, 2000, 3, 4_000_000);
     expect(1000 * 2000 * scale * scale).toBeLessThanOrEqual(4_000_000 + 1);
     expect(scale).toBeLessThan(3);
+  });
+});
+
+describe('canvas sides', () => {
+  it('caps each side as well as the area', () => {
+    // 200 x 40,000 css px is only 8 million pixels, but the long side is over the limit
+    const ratio = canvasOutputScale(200, 40_000, 1, 16_000_000);
+    expect(40_000 * ratio).toBeLessThanOrEqual(MAX_CANVAS_SIDE);
+    expect(canvasOutputScale(200, 40_000, 2, 16_000_000) * 40_000).toBeLessThanOrEqual(
+      MAX_CANVAS_SIDE
+    );
+  });
+
+  it('leaves a canvas within both limits alone', () => {
+    expect(canvasOutputScale(600, 800, 2, 16_000_000)).toBe(2);
+  });
+});
+
+describe('fitScale', () => {
+  it('goes below the zoom minimum, so a wide slide fits a phone', () => {
+    expect(fitScale(960, 326)).toBeCloseTo(0.34, 2);
+  });
+
+  it('stops at the zoom maximum, and never fits to nothing', () => {
+    expect(fitScale(100, 1000)).toBe(3);
+    expect(fitScale(1_000_000, 300)).toBe(0.01);
+    expect(fitScale(600, 0)).toBe(1);
+  });
+});
+
+describe('nextZoom', () => {
+  it('zooms in from a fit below the minimum', () => {
+    expect(nextZoom(0.34, 0.25)).toBe(0.5);
+    expect(nextZoom(1, 0.25)).toBe(1.25);
+  });
+
+  it('zooms out in steps, and does nothing at the minimum', () => {
+    expect(nextZoom(1, -0.25)).toBe(0.75);
+    expect(nextZoom(0.6, -0.25)).toBe(0.5);
+    expect(nextZoom(0.34, -0.25)).toBeNull();
+    expect(nextZoom(0.5, -0.25)).toBeNull();
+  });
+
+  it('stops at the maximum', () => {
+    expect(nextZoom(3, 0.25)).toBe(3);
   });
 });
 
@@ -182,6 +230,48 @@ describe('renderPage', () => {
     expect(drawn?.element.style.getPropertyValue('--total-scale-factor')).toBe('0.5');
     expect(render).toHaveBeenCalledTimes(1);
     expect(textRender).toHaveBeenCalledTimes(1);
+  });
+
+  it('fits a wide page to a narrow space instead of stopping at half size', async () => {
+    const { pdf, lib } = fake();
+    const drawn = await renderPage({ ...base, pdf, lib, pageNumber: 1, zoom: null, width: 150 });
+    expect(drawn?.scale).toBe(0.25);
+    expect(drawn?.element.style.width).toBe('150px');
+  });
+
+  it('shows the page without its text layer when the layer fails', async () => {
+    const { pdf, lib, textRender } = fake();
+    textRender.mockRejectedValue(new Error('text'));
+    const drawn = await renderPage({ ...base, pdf, lib, pageNumber: 1, zoom: 1, width: 300 });
+    expect(drawn?.element.querySelector('canvas')).not.toBeNull();
+    expect(drawn?.element.querySelector('.pdf-link-layer')).not.toBeNull();
+  });
+
+  it('shows the page without its text layer when the layer is too slow', async () => {
+    vi.useFakeTimers();
+    const { pdf } = fake();
+    const cancelled = vi.fn();
+    const slow = {
+      TextLayer: class {
+        render = () => new Promise<void>(() => undefined);
+        cancel = cancelled;
+      },
+    } as unknown as PdfLib;
+    const result = renderPage({ ...base, pdf, lib: slow, pageNumber: 1, zoom: 1, width: 300 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const drawn = await result;
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(drawn?.element.querySelector('canvas')).not.toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('shows the page without its links when they cannot be read', async () => {
+    const { pdf, lib } = fake();
+    const page = await pdf.getPage(1);
+    vi.spyOn(page, 'getAnnotations').mockRejectedValue(new Error('annots'));
+    const drawn = await renderPage({ ...base, pdf, lib, pageNumber: 1, zoom: 1, width: 300 });
+    expect(drawn?.element.querySelector('.pdf-link-layer')).toBeNull();
+    expect(drawn?.element.querySelector('canvas')).not.toBeNull();
   });
 
   it('uses a fixed zoom, kept within bounds', async () => {

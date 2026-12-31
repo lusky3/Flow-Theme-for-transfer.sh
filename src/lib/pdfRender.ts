@@ -7,10 +7,16 @@ export const MAX_CANVAS_PIXELS_PHONE = 4_000_000;
 export const MAX_PDF_PAGES = 2000;
 export const OPEN_TIMEOUT_MS = 30_000;
 export const RENDER_TIMEOUT_MS = 20_000;
+/** The text layer only helps selecting and searching: a page is shown without it after this long. */
+export const TEXT_TIMEOUT_MS = 10_000;
+/** Browsers refuse or draw nothing for a canvas with a side longer than this (Safari and Chrome limits differ; this is the lowest common one that matters). */
+export const MAX_CANVAS_SIDE = 16_384;
 
 export const MIN_ZOOM = 0.5;
 export const MAX_ZOOM = 3;
 export const ZOOM_STEP = 0.25;
+/** Fitting a page to the width may go below MIN_ZOOM (a wide slide on a phone), but not to nothing. */
+const MIN_FIT_SCALE = 0.01;
 
 export class TimeoutError extends Error {}
 
@@ -28,7 +34,7 @@ export function withTimeout<T>(work: Promise<T>, ms: number, onTimeout: () => vo
   });
 }
 
-/** A device-pixel ratio that keeps the canvas within `maxPixels`. */
+/** A device-pixel ratio that keeps the canvas within `maxPixels` in area and `MAX_CANVAS_SIDE` on each side. */
 export function canvasOutputScale(
   width: number,
   height: number,
@@ -37,11 +43,28 @@ export function canvasOutputScale(
 ): number {
   const wanted = Math.max(ratio, 1);
   const area = width * height * wanted * wanted;
-  return area > maxPixels ? Math.sqrt(maxPixels / (width * height)) : wanted;
+  const byArea = area > maxPixels ? Math.sqrt(maxPixels / (width * height)) : wanted;
+  return Math.min(byArea, MAX_CANVAS_SIDE / Math.max(width, height, 1));
 }
 
+/** The zoom buttons and keys stay between MIN_ZOOM and MAX_ZOOM. */
 export function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+}
+
+/** The scale that makes a page `width` px wide: as small as needed, never above MAX_ZOOM. */
+export function fitScale(naturalWidth: number, width: number): number {
+  if (width <= 0) return 1;
+  return Math.min(MAX_ZOOM, Math.max(MIN_FIT_SCALE, width / naturalWidth));
+}
+
+/**
+ * The next zoom for a zoom button, from the scale on screen (which may be a fit below MIN_ZOOM),
+ * or null when it would not change: zooming out at the minimum must not zoom in.
+ */
+export function nextZoom(scale: number, delta: number): number | null {
+  if (delta < 0 && scale <= MIN_ZOOM) return null;
+  return clampZoom(Math.round((scale + delta) / ZOOM_STEP) * ZOOM_STEP);
 }
 
 const LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
@@ -171,6 +194,47 @@ function makeCanvas(viewport: Viewport) {
   return { canvas, ratio };
 }
 
+/** Runs one optional layer of the page. Slow or failing, it is left out: the page is shown without it. */
+async function optionalLayer(work: () => Promise<void>, stop: () => void): Promise<void> {
+  try {
+    await withTimeout(work(), TEXT_TIMEOUT_MS, stop);
+  } catch {
+    // the page is still readable without the layer
+  }
+}
+
+async function addTextLayer(lib: PdfLib, page: PdfPage, viewport: Viewport, text: HTMLElement) {
+  const layer = new lib.TextLayer({
+    textContentSource: page.streamTextContent(),
+    container: text,
+    viewport,
+  });
+  await optionalLayer(
+    () => layer.render(),
+    () => {
+      layer.cancel();
+    }
+  );
+}
+
+/** Draws the canvas of a page, stopping the drawing when `signal` aborts or the time is up. */
+async function drawCanvas(page: PdfPage, viewport: Viewport, signal: AbortSignal) {
+  const { canvas, ratio } = makeCanvas(viewport);
+  const task = page.render({
+    canvas,
+    viewport,
+    transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+  });
+  const stop = () => {
+    void task.cancel();
+  };
+  signal.addEventListener('abort', stop, { once: true });
+  await withTimeout(task.promise, RENDER_TIMEOUT_MS, stop).finally(() => {
+    signal.removeEventListener('abort', stop);
+  });
+  return canvas;
+}
+
 /** Draws one page, its text layer and its links off screen. */
 export async function renderPage(options: RenderOptions): Promise<RenderedPage | null> {
   const { pdf, lib, pageNumber, zoom, width, goTo, signal } = options;
@@ -183,24 +247,9 @@ export async function renderPage(options: RenderOptions): Promise<RenderedPage |
   };
   try {
     const natural = page.getViewport({ scale: 1 });
-    const scale = clampZoom(zoom ?? (width > 0 ? width / natural.width : 1));
+    const scale = zoom === null ? fitScale(natural.width, width) : clampZoom(zoom);
     const viewport = page.getViewport({ scale });
-    const { canvas, ratio } = makeCanvas(viewport);
-
-    const task = page.render({
-      canvas,
-      viewport,
-      transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
-    });
-    const stop = () => {
-      void task.cancel();
-    };
-    signal.addEventListener('abort', stop, { once: true });
-    await withTimeout(task.promise, RENDER_TIMEOUT_MS, () => {
-      stop();
-    }).finally(() => {
-      signal.removeEventListener('abort', stop);
-    });
+    const canvas = await drawCanvas(page, viewport, signal);
     if (signal.aborted) {
       dispose();
       return null;
@@ -212,12 +261,15 @@ export async function renderPage(options: RenderOptions): Promise<RenderedPage |
     stage.style.width = canvas.style.width;
     stage.style.height = canvas.style.height;
     stage.replaceChildren(canvas, text);
-    await new lib.TextLayer({
-      textContentSource: page.streamTextContent(),
-      container: text,
-      viewport,
-    }).render();
-    if (!signal.aborted) stage.append(await buildLinks(pdf, page, viewport, goTo));
+    await addTextLayer(lib, page, viewport, text);
+    if (!signal.aborted) {
+      await optionalLayer(
+        async () => {
+          stage.append(await buildLinks(pdf, page, viewport, goTo));
+        },
+        () => undefined
+      );
+    }
     return { element: stage, scale, dispose };
   } catch (error) {
     dispose();

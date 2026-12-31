@@ -9,7 +9,7 @@ import {
   OPEN_TIMEOUT_MS,
   TimeoutError,
   ZOOM_STEP,
-  clampZoom,
+  nextZoom,
   renderPage,
   withTimeout,
   type RenderedPage,
@@ -118,9 +118,7 @@ function PdfDocumentView({ bytes, filename, contentType }: DocumentViewProps) {
       />
     );
   }
-  return (
-    <PdfPages pdf={opened.pdf} lib={opened.lib} filename={filename} contentType={contentType} />
-  );
+  return <PdfPages pdf={opened.pdf} lib={opened.lib} filename={filename} />;
 }
 
 /** The width available to a page, followed as the window or the container changes. */
@@ -147,7 +145,6 @@ interface PagesProps {
   readonly pdf: PdfDocument;
   readonly lib: PdfLib;
   readonly filename: string;
-  readonly contentType: string;
 }
 
 type Zoom = number | 'fit';
@@ -279,7 +276,7 @@ function PdfToolbar({ pageNumber, total, scale, fit, goTo, zoomBy, fitWidth }: T
   );
 }
 
-const DRAW_FAILURE: Failure = { reason: 'the page could not be drawn.' };
+const DRAW_FAILURE = 'This page could not be drawn. Other pages may still work.';
 
 interface DrawingOptions {
   readonly pdf: PdfDocument;
@@ -293,12 +290,14 @@ interface DrawingOptions {
 
 /**
  * Only the page on screen exists. A new page is drawn off screen and swapped into `host`, so the old
- * one stays until then and is freed as it is replaced, and with the viewer.
+ * one stays until then and is freed as it is replaced, and with the viewer. A page that cannot be
+ * drawn leaves `failed` set for that page and zoom only: the visitor can go on to another page.
  */
 function usePageDrawing({ pdf, lib, pageNumber, zoom, width, goTo, host }: DrawingOptions) {
   const [scale, setScale] = useState(1);
-  const [failed, setFailed] = useState(false);
+  const [failedAt, setFailedAt] = useState<string | null>(null);
   const shown = useRef<RenderedPage | null>(null);
+  const position = `${pageNumber}:${zoom}:${width}`;
 
   useEffect(() => {
     const target = host.current;
@@ -317,9 +316,15 @@ function usePageDrawing({ pdf, lib, pageNumber, zoom, width, goTo, host }: Drawi
         target.replaceChildren(page.element);
         previous?.dispose();
         setScale(page.scale);
+        setFailedAt(null);
       })
       .catch(() => {
-        if (!abort.signal.aborted) setFailed(true);
+        if (abort.signal.aborted) return;
+        // The page that was on screen is not this page: take it away.
+        target.replaceChildren();
+        shown.current?.dispose();
+        shown.current = null;
+        setFailedAt(`${pageNumber}:${zoom}:${width}`);
       });
     return () => {
       abort.abort();
@@ -334,7 +339,7 @@ function usePageDrawing({ pdf, lib, pageNumber, zoom, width, goTo, host }: Drawi
     []
   );
 
-  return { scale, failed };
+  return { scale, failed: failedAt === position };
 }
 
 interface KeyControls {
@@ -394,10 +399,12 @@ interface PageAreaProps {
   readonly scrollerRef: React.RefCallback<HTMLElement>;
   readonly hostRef: React.RefObject<HTMLDivElement | null>;
   readonly onKeyDown: React.KeyboardEventHandler<HTMLElement>;
+  /** Shown in place of the page when it could not be drawn. */
+  readonly failure: string | null;
 }
 
 /** The scrolling area the page is drawn into. */
-function PdfPageArea({ label, scrollerRef, hostRef, onKeyDown }: PageAreaProps) {
+function PdfPageArea({ label, scrollerRef, hostRef, onKeyDown, failure }: PageAreaProps) {
   return (
     <>
       {/* A scrollable area has to take focus for the keyboard to scroll it and to turn pages. */}
@@ -411,6 +418,11 @@ function PdfPageArea({ label, scrollerRef, hostRef, onKeyDown }: PageAreaProps) 
         className="overflow-auto bg-gray-100 dark:bg-gray-900 rounded-lg p-4 max-h-[75vh] min-h-[200px] focus-visible:outline-2 focus-visible:outline-blue-500"
       >
         <div ref={hostRef} data-testid="pdf-page-host" />
+        {failure && (
+          <p role="alert" className="text-center text-sm text-gray-600 dark:text-gray-300 py-8">
+            {failure}
+          </p>
+        )}
       </section>
     </>
   );
@@ -429,7 +441,7 @@ function useViewPosition(total: number) {
   return { pageNumber, goTo, zoom, setZoom };
 }
 
-function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
+function PdfPages({ pdf, lib, filename }: PagesProps) {
   const total = pdf.numPages;
   const { pageNumber, goTo, zoom, setZoom } = useViewPosition(total);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -445,12 +457,9 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
     host,
   });
 
-  if (failed) {
-    return <GenericPreview filename={filename} contentType={contentType} {...DRAW_FAILURE} />;
-  }
-
   const zoomBy = (delta: number) => {
-    setZoom(clampZoom(Math.round((shownScale + delta) / ZOOM_STEP) * ZOOM_STEP));
+    const next = nextZoom(shownScale, delta);
+    if (next !== null) setZoom(next);
   };
 
   const onKeyDown = viewerKeyHandler({ pageNumber, goTo, zoomBy, setZoom });
@@ -474,6 +483,7 @@ function PdfPages({ pdf, lib, filename, contentType }: PagesProps) {
         scrollerRef={setScroller}
         hostRef={host}
         onKeyDown={onKeyDown}
+        failure={failed ? DRAW_FAILURE : null}
       />
       <p className="sr-only" aria-live="polite">
         Page {pageNumber} of {total}

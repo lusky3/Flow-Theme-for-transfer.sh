@@ -4,7 +4,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PORT, launchBrowser, putFile, startPrefixProxy, startServer } from './helpers.mjs';
-import { damagedPdf, lockedPdf, makePdf, oversizedPdf } from './pdf-fixtures.mjs';
+import { damagedPdf, jbig2Pdf, jpxPdf, lockedPdf, makePdf, oversizedPdf } from './pdf-fixtures.mjs';
 
 const BACKEND = PORT;
 const PREFIXED_BACKEND = Number(process.env.E2E_PDF_PREFIXED_PORT || 18086);
@@ -31,8 +31,8 @@ after(async () => {
   server?.stop();
 });
 
-async function newPage() {
-  const context = await browser.newContext();
+async function newPage(contextOptions = {}) {
+  const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
   page.errors = [];
   page.requests = [];
@@ -260,6 +260,75 @@ describe('PDF viewer on the real server', () => {
     assert.equal(await page.getByRole('link', { name: 'Download' }).count(), 1);
     assert.deepEqual(page.errors, []);
   });
+
+  for (const [label, name, pdf, expected] of [
+    ['JPEG 2000', 'jpx.pdf', jpxPdf, 128],
+    ['JBIG2', 'jbig2.pdf', jbig2Pdf, 0],
+  ]) {
+    test(`a ${label} image is drawn by the shipped decoder`, async () => {
+      const url = await upload(name, pdf());
+      const page = await newPage();
+      await page.goto(url, { waitUntil: 'load' });
+      await pageHost(page).locator('canvas').waitFor({ timeout: 20000 });
+      await page.waitForFunction(() => {
+        const c = document.querySelector('[data-testid="pdf-page-host"] canvas');
+        if (!c) return false;
+        const d = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data;
+        return d[0] !== 255;
+      });
+      const value = await pageHost(page)
+        .locator('canvas')
+        .evaluate((c) => c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data[0]);
+      assert.ok(Math.abs(value - expected) < 4, `${label} drew ${value}, wanted about ${expected}`);
+      assert.equal(await page.getByRole('alert').count(), 0);
+      assert.deepEqual(page.errors, []);
+    });
+  }
+
+  test('the decoders for unused features are not shipped', async () => {
+    for (const name of ['quickjs-eval.js', 'quickjs-eval.wasm', 'jbig2_nowasm_fallback.js']) {
+      const res = await fetch(`${BASE}/scripts/pdfjs/wasm/${name}`);
+      assert.notEqual(res.status, 200, name);
+    }
+    for (const name of ['jbig2.wasm', 'openjpeg.wasm', 'qcms_bg.wasm']) {
+      const res = await fetch(`${BASE}/scripts/pdfjs/wasm/${name}`);
+      assert.equal(res.status, 200, name);
+    }
+  });
+
+  for (const [label, size] of [
+    ['a 16:9 slide', [960, 540]],
+    ['an A3 page', [842, 1191]],
+  ]) {
+    test(`${label} fits a 390 px wide phone without scrolling sideways`, async () => {
+      const url = await upload('sized.pdf', makePdf({ pages: ['Sized page'], size }));
+      const page = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+      await page.goto(url, { waitUntil: 'load' });
+      await pageHost(page).locator('canvas').waitFor({ timeout: 20000 });
+      await textOf(page).waitFor({ state: 'attached' });
+      const widths = await page.evaluate(() => {
+        const area = document.querySelector('section[aria-label^="PDF:"]');
+        const canvas = document.querySelector('[data-testid="pdf-page-host"] canvas');
+        return {
+          document: document.documentElement.scrollWidth,
+          area: [area.scrollWidth, area.clientWidth],
+          canvas: canvas.getBoundingClientRect().width,
+        };
+      });
+      assert.ok(widths.document <= 390, `page scrolls sideways: ${JSON.stringify(widths)}`);
+      assert.ok(
+        widths.area[0] <= widths.area[1],
+        `viewer scrolls sideways: ${JSON.stringify(widths)}`
+      );
+      assert.ok(
+        widths.canvas <= 390 - 32,
+        `page is wider than the space: ${JSON.stringify(widths)}`
+      );
+      // Zooming in from a fit below 50% still works.
+      await page.getByRole('button', { name: 'Zoom in' }).click();
+      await page.waitForFunction(() => Number(/(\d+)%/.exec(document.body.innerText)?.[1]) >= 50);
+    });
+  }
 
   test('a text file page loads none of the PDF code or data', async () => {
     const url = await upload('note.txt', 'plain words\n', { 'Content-Type': 'text/plain' });
