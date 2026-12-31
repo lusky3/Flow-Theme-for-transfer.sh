@@ -112,3 +112,6 @@ jobs:
             curl -fsS -o /dev/null "http://127.0.0.1:18081/scripts/libheif/$f"
           done
           curl -fsS -D - -o /dev/null http://127.0.0.1:18081/scripts/libheif/libheif.wasm | grep -i '^content-type: application/wasm'
+          # the Word reader (mammoth) ships its licences next to it
+          curl -fsS http://127.0.0.1:18081/scripts/office/LICENSES.txt | grep -q "mammoth"
+          curl -fsS http://127.0.0.1:18081/scripts/office/LICENSES.txt | grep -q "BSD-2-Clause"
