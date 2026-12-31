@@ -18,7 +18,6 @@ function bareFormat(code: string): string {
   const first = code.replaceAll(/"[^"]*"/g, '').split(';')[0];
   return first
     .replaceAll(/\\./g, '')
-    .replaceAll(/\[(?:h+|m+|s+)\]/gi, (elapsed) => elapsed.slice(1, 2))
     .replaceAll(/\[[^\]]*\]/g, '')
     .replaceAll(/[_*].?/g, '');
 }

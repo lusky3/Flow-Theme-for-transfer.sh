@@ -251,6 +251,29 @@ function officeAssets(): Plugin {
   };
 }
 
+// three.js (MIT) draws the 3D models. It is bundled into the model viewer, which loads only when such
+// a file is opened. Its licence ships next to the scripts, read from the package, and a missing file
+// fails the build.
+const THREE_DIR = resolve(__dirname, 'node_modules/three');
+
+function modelAssets(): Plugin {
+  return {
+    name: 'model-assets',
+    generateBundle() {
+      const path = join(THREE_DIR, 'LICENSE');
+      if (!existsSync(path)) throw new Error('three licence missing: node_modules/three/LICENSE');
+      const { version } = JSON.parse(readFileSync(join(THREE_DIR, 'package.json'), 'utf8')) as {
+        version: string;
+      };
+      this.emitFile({
+        type: 'asset',
+        fileName: 'scripts/model/LICENSE.txt',
+        source: `three.js ${version} (MIT), bundled in the 3D model viewer.\nhttps://github.com/mrdoob/three.js\n\n${readFileSync(path, 'utf8').trim()}\n`,
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
   plugins: [
@@ -260,6 +283,7 @@ export default defineConfig({
     pdfjsAssets(),
     libheifAssets(),
     officeAssets(),
+    modelAssets(),
   ],
   root: 'src',
   publicDir: '../public',

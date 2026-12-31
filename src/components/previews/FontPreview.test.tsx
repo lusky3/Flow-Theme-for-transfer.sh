@@ -1,18 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FontPreview } from './FontPreview';
 
 const props = { url: 'https://example.com/a.ttf', filename: 'a.ttf', contentType: 'font/ttf' };
 
 const added: Array<{ family: string }> = [];
 const removed: Array<{ family: string }> = [];
-let loadResult: 'ok' | 'reject' | 'hold' = 'ok';
+let loadResult: 'ok' | 'reject' | 'hold' | 'hold-reject' = 'ok';
 let finishLoad: () => void = () => {};
+let failLoad: () => void = () => {};
 
 class Face {
   constructor(readonly family: string) {}
   load() {
     if (loadResult === 'reject') return Promise.reject(new Error('bad font'));
+    if (loadResult === 'hold-reject') {
+      return new Promise<Face>((_resolve, reject) => {
+        failLoad = () => {
+          reject(new Error('bad font'));
+        };
+      });
+    }
     if (loadResult === 'hold') {
       return new Promise<Face>((resolve) => {
         finishLoad = () => {
@@ -109,6 +117,22 @@ describe('FontPreview', () => {
     });
     expect(removed).toEqual(added);
     expect(screen.queryByText('0123456789')).toBeNull();
+  });
+
+  it('shows nothing when the browser rejects the font after the viewer closed', async () => {
+    loadResult = 'hold-reject';
+    serve(new Uint8Array([0, 1, 0, 0]));
+    const view = render(<FontPreview {...props} />);
+    await waitFor(() => {
+      expect(screen.getByText('Loading...')).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(failLoad).not.toBe(undefined);
+    });
+    view.unmount();
+    failLoad();
+    await act(() => Promise.resolve());
+    expect(added).toHaveLength(0);
   });
 
   it('lets you type your own text, up to the limit', async () => {

@@ -1,5 +1,5 @@
 import { builtinFormat, formatNumber, formatOfCode, type CellFormat } from './numberFormat';
-import { MAX_SHEETS, MAX_SHEET_COLUMNS, MAX_SHEET_ROWS, OfficeError } from './office';
+import { MAX_SHEETS, MAX_SHEET_COLUMNS, MAX_SHEET_ROWS } from './office';
 import { decodeEntities, decodeEscapes, tokens, xmlText, type XmlToken } from './xml';
 
 export interface SheetData {
@@ -332,15 +332,15 @@ function clearMerged(rows: readonly string[][], ranges: readonly number[][]): vo
   }
 }
 
-/** Reads the cells until the reader has enough. A file that was cut short on purpose may end in the middle of a tag. */
-function feedCells(reader: SheetReader, xml: string, cut: boolean): void {
-  try {
-    for (const token of tokens(xml)) {
-      reader.feed(token);
-      if (reader.full) break;
-    }
-  } catch (error) {
-    if (!(cut && error instanceof OfficeError && error.code === 'damaged')) throw error;
+/**
+ * Reads the cells until the reader has enough. A sheet that was cut short on purpose always has the
+ * start of its 1,001st row before the cut (see `rowStopper`), where the reader stops, so it never
+ * meets the cut itself.
+ */
+function feedCells(reader: SheetReader, xml: string): void {
+  for (const token of tokens(xml)) {
+    reader.feed(token);
+    if (reader.full) break;
   }
 }
 
@@ -361,7 +361,7 @@ function rowCount(reader: SheetReader, xml: string, cut: boolean) {
  */
 export function readSheet(xml: string, name: string, context: Context, cut = false): SheetData {
   const reader = new SheetReader(context);
-  feedCells(reader, xml, cut);
+  feedCells(reader, xml);
   const rows = reader.rows.slice(0, MAX_SHEET_ROWS);
   clearMerged(rows, mergedRanges(xml));
   while (rows.at(-1)?.every((cell) => cell === '')) rows.pop();
