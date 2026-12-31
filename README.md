@@ -203,6 +203,7 @@ Assets are placed in `scripts/` and `styles/` directories to match the paths ser
 - **PDF.js** (Apache-2.0), see the PDF entry above, and **utif2** (MIT, bundled in the photo worker).
 - **three.js 0.188.0** (MIT, <https://github.com/mrdoob/three.js>) draws 3D models, bundled in the model viewer (and its glTF loader, loaded for GLB files only). Its licence ships in `scripts/model/LICENSE.txt`.
 - **mammoth 1.13.1** (BSD-2-Clause, <https://github.com/mwilliamson/mammoth.js>) turns Word files into HTML, bundled in the Word worker with the packages it uses (`@xmldom/xmldom`, `base64-js`, `dingbat-to-unicode`, `jszip` (MIT or GPL-3.0-or-later, used under MIT) with the `pako` and other small libraries inside its script, `lop`, `option`, `underscore`, `xmlbuilder`). Their licence texts ship in `scripts/office/LICENSES.txt`.
+- **Every other npm package in the scripts and workers** (React, React DOM, scheduler, DOMPurify, lucide-react, clsx, prismjs, prism-react-renderer, utif2, pako and the two Fontsource fonts, Inter and JetBrains Mono) has its licence text in `scripts/LICENSES.txt`. The list is made at build time from the modules Vite really bundled, in the page and in each worker, and a package with no licence text fails the build, so a new dependency cannot ship without its licence. DOMPurify is dual licensed (Apache-2.0 or MPL-2.0) and is used under Apache-2.0. The licences of PDF.js, libheif-js, three.js and mammoth stay in their own files, as above.
 
 ## License
 

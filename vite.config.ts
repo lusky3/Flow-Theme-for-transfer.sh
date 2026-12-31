@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
+import { PackageCollector, licensesText } from './src/build/licenses.ts';
 
 // transfer.sh picks a template by content type: download.image.html,
 // download.video.html, download.audio.html, download.markdown.html,
@@ -274,8 +275,43 @@ function modelAssets(): Plugin {
   };
 }
 
+// The licence of every npm package that is in a bundle goes to scripts/LICENSES.txt. The list is made
+// from the modules Vite really bundled, in the page build and in each worker build (they have their
+// own plugin list), so a new dependency cannot be forgotten, and a package without a licence text
+// fails the build.
+const bundled = new PackageCollector(resolve(__dirname, 'src'));
+
+function scanBundle(name: string): Plugin {
+  return {
+    name,
+    generateBundle(_options, bundle) {
+      bundled.addBundle(bundle);
+    },
+  };
+}
+
+function licenseAssets(): Plugin {
+  return {
+    name: 'license-assets',
+    enforce: 'post',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        bundled.addBundle(bundle);
+        if (process.env.LICENSE_DEBUG) console.log([...bundled.found.keys()].join('\n'));
+        this.emitFile({
+          type: 'asset',
+          fileName: 'scripts/LICENSES.txt',
+          source: licensesText(bundled.found),
+        });
+      },
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
+  worker: { plugins: () => [scanBundle('scan-worker-bundle')] },
   plugins: [
     react(),
     tailwindcss(),
@@ -284,6 +320,7 @@ export default defineConfig({
     libheifAssets(),
     officeAssets(),
     modelAssets(),
+    licenseAssets(),
   ],
   root: 'src',
   publicDir: '../public',
