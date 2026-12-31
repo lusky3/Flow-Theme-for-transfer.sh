@@ -120,7 +120,11 @@ export function bigObj(side = 575) {
   const lines = [];
   for (let y = 0; y < side; y++) {
     for (let x = 0; x < side; x++) {
-      lines.push(`v ${vertex(x, y).map((n) => n.toFixed(6)).join(' ')}`);
+      lines.push(
+        `v ${vertex(x, y)
+          .map((n) => n.toFixed(6))
+          .join(' ')}`
+      );
     }
   }
   for (let y = 0; y < side - 1; y++) {

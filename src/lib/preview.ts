@@ -174,13 +174,17 @@ const MODEL_TYPES = words(
   'application/sla application/vnd.ms-pki.stl application/x-stl application/x-tgif application/wavefront-obj application/x-wavefront-obj'
 );
 
-/** True for a type that names a font: `font/woff2`, `application/x-font-ttf`, `application/vnd.ms-opentype`. */
+/** True for a type that names a font: `font/woff2`, `application/x-font-ttf`, `application/font-woff2`, `application/vnd.ms-opentype`. */
 const isFontType = (type: string): boolean =>
-  type.startsWith('font/') || type.includes('-font-') || type.endsWith('opentype');
+  type.startsWith('font/') || type.includes('font-') || type.endsWith('opentype');
 
-/** A font (`ttf`, `otf`, `woff`, `woff2`), by type, or by name when the type is empty, generic or a font type. */
+/** Hosts list `.otf` as an OpenDocument formula template, which is far rarer than an OpenType font. */
+const OTF_AS_FORMULA = 'application/vnd.oasis.opendocument.formula-template';
+
+/** A font (`ttf`, `otf`, `woff`, `woff2`), by type, or by name when the type is empty, generic or a wrong one for `.otf`. */
 function isFont(type: string, ext: string): boolean {
-  if (isFontType(type) || type.endsWith('font-woff') || type.endsWith('font-sfnt')) return true;
+  if (isFontType(type)) return true;
+  if (ext === 'otf' && type === OTF_AS_FORMULA) return true;
   return FONT_EXTENSIONS.has(ext) && isUntrusted(type);
 }
 

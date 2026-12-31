@@ -133,7 +133,7 @@ describe('PhotoPreview: the order of the attempts', () => {
   });
 
   it('makes no address for a picture that finished after the viewer closed', async () => {
-    let finish: () => void = () => {};
+    let finish: (() => void) | undefined;
     const decoding = new Promise((resolve) => {
       finish = () => {
         resolve({ blob: new Blob(['x']), width: 1, height: 1 });
@@ -146,7 +146,7 @@ describe('PhotoPreview: the order of the attempts', () => {
       expect(run.decodeInWorker).toHaveBeenCalled();
     });
     view.unmount();
-    finish();
+    finish?.();
     // the viewer's own continuation was attached to this promise first, so it has run by now
     await decoding;
     expect(created).toHaveLength(1);

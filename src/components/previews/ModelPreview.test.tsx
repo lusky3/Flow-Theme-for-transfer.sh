@@ -77,7 +77,7 @@ describe('ModelPreview: STL and OBJ', () => {
   });
 
   it('shows nothing from a worker that answers after the viewer closed', async () => {
-    let answer: (mesh: ReturnType<typeof cube>) => void = () => {};
+    let answer: ((mesh: ReturnType<typeof cube>) => void) | undefined;
     run.readMeshInWorker.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -91,7 +91,7 @@ describe('ModelPreview: STL and OBJ', () => {
     });
     view.unmount();
     await act(async () => {
-      answer(cube());
+      answer?.(cube());
       await Promise.resolve();
     });
     expect(FakeRenderer.made).toHaveLength(0);

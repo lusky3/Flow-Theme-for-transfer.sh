@@ -10,6 +10,7 @@ import {
   bigDocx,
   bigXlsx,
   bombDocx,
+  emptyCellsDocx,
   doctypeDocx,
   linkedImageDocx,
   sampleDocx,
@@ -257,6 +258,11 @@ describe('Excel viewer on the real server', () => {
     );
     assert.equal(await page.getByRole('cell', { name: '2024-01-01' }).count(), 1, 'a date');
     assert.equal(await page.getByRole('cell', { name: 'TRUE' }).count(), 1);
+    assert.equal(await page.getByRole('cell', { name: '30:00:00' }).count(), 2, '30 hours kept');
+    assert.equal(await page.getByRole('cell', { name: '15.5%' }).count(), 1, 'a percentage');
+    await page
+      .getByText('Simplified preview: most number formats and styles are not shown')
+      .waitFor();
     assert.equal(await page.getByRole('table').count(), 1, 'one table on the page');
     assert.equal(await page.getByText('Only on the second tab').count(), 0);
     await tabs.nth(1).click();
@@ -317,8 +323,11 @@ describe('Excel viewer on the real server', () => {
     const elapsed = Date.now() - started;
     assert.equal(await page.getByRole('columnheader').count(), 20);
     assert.equal(await page.getByRole('row').count(), 1000, 'the header and 999 rows');
+    // this sheet does not state its size and is more than 4 MB of XML, so only a lower bound is known
     await page
-      .getByText('Showing the first 1,000 of 100,000 rows. Download the file to see all of it.')
+      .getByText(
+        'Showing the first 1,000 of more than 1,000 rows. Download the file to see all of it.'
+      )
       .waitFor();
     const answer = await responseTime(page);
     console.log(
@@ -328,6 +337,55 @@ describe('Excel viewer on the real server', () => {
     assert.ok(answer < 1000, `the page answers in ${answer} ms`);
     assert.deepEqual(page.errors, []);
     assertNoOutsideRequests(page, BASE);
+  });
+});
+
+describe('large and hostile Office files', () => {
+  test('a small Word file with 500,000 empty table cells is cut by its elements, quickly', async () => {
+    const file = emptyCellsDocx(5000, 100);
+    assert.ok(file.length < 100_000, `the file is ${file.length} bytes`);
+    const { url } = await upload('cells.docx', file, DOCX_TYPE);
+    const page = await newPage();
+    const started = Date.now();
+    await page.goto(url, { waitUntil: 'load' });
+    await text(page, 'cells.docx').waitFor({ timeout: SHOWN_WITHIN_MS });
+    const elapsed = Date.now() - started;
+    await page
+      .getByText(/Only the first part is shown, because the document has more than 20,000 elements/)
+      .waitFor();
+    const elements = await text(page, 'cells.docx').evaluate(
+      (el) => el.querySelectorAll('*').length
+    );
+    assert.ok(elements <= 20_100, `${elements} elements on the page`);
+    const answer = await responseTime(page);
+    console.log(
+      `500,000 cells: ${file.length} bytes, shown after ${elapsed} ms, page answers in ${answer} ms`
+    );
+    assert.ok(elapsed < SHOWN_WITHIN_MS, `shown after ${elapsed} ms`);
+    assert.ok(answer < 1000, `the page answers in ${answer} ms`);
+    assert.deepEqual(page.errors, []);
+  });
+
+  test('a sheet written like openpyxl, 100,000 rows by 20 columns, is shown from its first rows', async () => {
+    const file = bigXlsx(100_000, 20, { refs: true, dimension: true });
+    assert.ok(file.length < 10 * 1024 * 1024, `the file is ${file.length} bytes`);
+    const { url } = await upload('openpyxl.xlsx', file, XLSX_TYPE);
+    const page = await newPage();
+    const started = Date.now();
+    await page.goto(url, { waitUntil: 'load' });
+    await page.getByRole('columnheader').first().waitFor({ timeout: SHOWN_WITHIN_MS });
+    const elapsed = Date.now() - started;
+    assert.equal(await page.getByRole('row').count(), 1000);
+    await page
+      .getByText('Showing the first 1,000 of 100,000 rows. Download the file to see all of it.')
+      .waitFor();
+    const answer = await responseTime(page);
+    console.log(
+      `openpyxl-style .xlsx: ${file.length} bytes, shown after ${elapsed} ms, page answers in ${answer} ms`
+    );
+    assert.ok(elapsed < SHOWN_WITHIN_MS, `shown after ${elapsed} ms`);
+    assert.ok(answer < 1000, `the page answers in ${answer} ms`);
+    assert.deepEqual(page.errors, []);
   });
 });
 

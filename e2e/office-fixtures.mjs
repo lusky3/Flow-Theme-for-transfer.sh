@@ -170,7 +170,7 @@ export function xlsx(sheets, { strings = [], styles = '', date1904 = false } = {
   return zipOf(files);
 }
 
-const STYLES_XML = `<?xml version="1.0"?><styleSheet xmlns="${MAIN}"><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>`;
+const STYLES_XML = `<?xml version="1.0"?><styleSheet xmlns="${MAIN}"><numFmts count="2"><numFmt numFmtId="165" formatCode="[h]:mm"/><numFmt numFmtId="166" formatCode="0.0%"/></numFmts><cellXfs count="5"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="46"/></cellXfs></styleSheet>`;
 
 /** Two sheets: sales with strings, numbers, a date and a boolean, and notes. */
 export function sampleXlsx() {
@@ -179,6 +179,8 @@ export function sampleXlsx() {
     '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c></row>' +
     '<row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2"><v>1234.5</v></c><c r="C2" s="1"><v>45292</v></c><c r="D2" t="b"><v>1</v></c></row>' +
     '<row r="3"><c r="A3" t="s"><v>5</v></c><c r="B3"><f>B2*2</f><v>2469</v></c><c r="C3" s="1"><v>45293</v></c><c r="D3" t="b"><v>0</v></c></row>' +
+    // 30 hours as [h]:mm and as format 46, and 15.5 per cent
+    '<row r="4"><c r="A4" t="s"><v>6</v></c><c r="B4" s="2"><v>1.25</v></c><c r="C4" s="4"><v>1.25</v></c><c r="D4" s="3"><v>0.155</v></c></row>' +
     '</sheetData>';
   const notes =
     '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Only on the second tab</t></is></c></row></sheetData>';
@@ -187,20 +189,38 @@ export function sampleXlsx() {
       { name: 'Sales', xml: sales },
       { name: 'Notes', xml: notes },
     ],
-    { strings: ['Region', 'Total', 'Date', 'Paid', 'North', 'South'], styles: STYLES_XML }
+    { strings: ['Region', 'Total', 'Date', 'Paid', 'North', 'South', 'Shift'], styles: STYLES_XML }
   );
 }
 
-/** A sheet of `rows` by `columns` numbers, written compactly (no cell references) so that it stays under 50 MB unpacked. */
-export function bigXlsx(rows, columns) {
-  const parts = ['<sheetData>'];
+/**
+ * A sheet of `rows` by `columns` numbers. Written compactly by default (no cell references) so that
+ * it stays under 50 MB unpacked; with `refs` every cell has its reference and a type, as openpyxl writes
+ * them, which makes 100,000 rows by 20 columns unpack to more than 50 MB. With `dimension` the sheet
+ * states its size.
+ */
+export function bigXlsx(rows, columns, { refs = false, dimension = false } = {}) {
+  const name = (c) => String.fromCharCode(65 + c);
+  const parts = [
+    dimension ? `<dimension ref="A1:${name(columns - 1)}${rows}"/>` : '',
+    '<sheetData>',
+  ];
   for (let r = 1; r <= rows; r++) {
     let row = `<row r="${r}">`;
-    for (let c = 0; c < columns; c++) row += `<c><v>${(r * (c + 3)) % 997}</v></c>`;
+    for (let c = 0; c < columns; c++) {
+      const value = (r * (c + 3)) % 997;
+      row += refs ? `<c r="${name(c)}${r}" t="n"><v>${value}</v></c>` : `<c><v>${value}</v></c>`;
+    }
     parts.push(row + '</row>');
   }
   parts.push('</sheetData>');
   return xlsx([{ name: 'Big', xml: parts.join('') }]);
+}
+
+/** A small file with a table of `rows` by `columns` empty cells, which has no text and a lot of elements. */
+export function emptyCellsDocx(rows, columns) {
+  const row = `<w:tr>${'<w:tc><w:p/></w:tc>'.repeat(columns)}</w:tr>`;
+  return docx(`<w:tbl>${row.repeat(rows)}</w:tbl>` + paragraph('after the table'));
 }
 
 /** The start of an old or password protected Office file. */

@@ -115,3 +115,6 @@ jobs:
           # the Word reader (mammoth) ships its licences next to it
           curl -fsS http://127.0.0.1:18081/scripts/office/LICENSES.txt | grep -q "mammoth"
           curl -fsS http://127.0.0.1:18081/scripts/office/LICENSES.txt | grep -q "BSD-2-Clause"
+          # the 3D viewer (three.js) ships its licence next to it
+          curl -fsS http://127.0.0.1:18081/scripts/model/LICENSE.txt | grep -q "three.js"
+          curl -fsS http://127.0.0.1:18081/scripts/model/LICENSE.txt | grep -q "Permission is hereby granted"

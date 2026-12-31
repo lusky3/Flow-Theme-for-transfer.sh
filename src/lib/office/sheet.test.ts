@@ -262,18 +262,18 @@ describe('elapsed time in a sheet', () => {
   });
 });
 
-describe('a large sheet', () => {
-  const bigRows = (count: number, columns: number) => {
-    const cells = (r: number) =>
-      Array.from(
-        { length: columns },
-        (_, c) => `<c r="${String.fromCharCode(65 + c)}${r}"><v>${r * 1000 + c + 0.12345}</v></c>`
-      ).join('');
-    return Array.from({ length: count }, (_, i) => `<row r="${i + 1}">${cells(i + 1)}</row>`).join(
-      ''
-    );
-  };
+const bigRows = (count: number, columns: number) => {
+  const cells = (r: number) =>
+    Array.from(
+      { length: columns },
+      (_, c) => `<c r="${String.fromCharCode(65 + c)}${r}"><v>${r * 1000 + c + 0.12345}</v></c>`
+    ).join('');
+  return Array.from({ length: count }, (_, i) => `<row r="${i + 1}">${cells(i + 1)}</row>`).join(
+    ''
+  );
+};
 
+describe('a large sheet', () => {
   it('is shown from its first rows, though it unpacks to more than the limit', async () => {
     // 100,000 rows by 20 columns is about 90 MB of XML: more than may be unpacked in all
     const xml = `<dimension ref="A1:T100000"/><sheetData>${bigRows(100_000, 20)}</sheetData>`;
