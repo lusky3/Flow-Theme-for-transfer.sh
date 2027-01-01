@@ -10,15 +10,13 @@ import {
 import { checkComplete, readTiffInfo, unsupportedError } from './tiffInfo';
 import { readRows, toRgba } from './tiffPixels';
 
-/** What the worker is asked to do. The addresses are relative to the worker, so they follow the page under a path prefix. */
+/** What the worker is asked to do. It holds no address: the worker knows where its library is. */
 export interface PhotoJob {
   readonly format: PhotoFormat;
   readonly bytes: Uint8Array;
   readonly maxPixels: number;
   /** The longest side of the picture that comes back; a larger one is reduced. */
   readonly maxSide: number;
-  readonly libheifUrl: string;
-  readonly wasmUrl: string;
 }
 
 export type PhotoReply =
@@ -51,7 +49,7 @@ export interface Heif {
 }
 
 /** How the worker gets the library: loaded by the worker script, kept apart from this code. */
-export type HeifLoader = (job: PhotoJob) => Promise<Heif>;
+export type HeifLoader = () => Promise<Heif>;
 
 /** A picture decoded to pixels, before it is turned and reduced. */
 interface Raster {
@@ -68,7 +66,7 @@ function check(width: number, height: number, max: number) {
 }
 
 async function decodeHeic(job: PhotoJob, load: HeifLoader): Promise<Raster> {
-  const lib = await load(job).catch((error: unknown) => {
+  const lib = await load().catch((error: unknown) => {
     throw new PhotoError(
       error instanceof HeifLoadError ? 'unavailable' : 'unsupported',
       String(error)

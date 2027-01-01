@@ -7,10 +7,11 @@ vi.mock('../lib/photoCodec', () => ({ decodePhoto: (...args: unknown[]) => decod
 
 type Loader = Parameters<typeof import('../lib/photoCodec').decodePhoto>[1];
 
+// addresses in a message must be ignored, even on the same site: uploaded files are served there
 const JOB = {
-  libheifUrl: 'http://x/scripts/libheif/libheif.js',
-  wasmUrl: 'http://x/w.wasm',
-} as PhotoJob;
+  libheifUrl: 'http://x/token/uploaded.js',
+  wasmUrl: 'http://x/token/uploaded.wasm',
+} as unknown as PhotoJob;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -45,7 +46,7 @@ describe('the photo worker', () => {
     worker.restore();
   });
 
-  it('loads libheif from its own file, with the WASM as bytes, only when asked', async () => {
+  it('loads libheif from its own fixed file, with the WASM as bytes, only when asked', async () => {
     const scripts: string[] = [];
     vi.stubGlobal('importScripts', (url: string) => scripts.push(url));
     const wasm = new ArrayBuffer(4);
@@ -56,7 +57,7 @@ describe('the photo worker', () => {
     const factory = vi.fn().mockResolvedValue({ ready: true });
     vi.stubGlobal('libheif', factory);
     decodePhoto.mockImplementation(async (_job: PhotoJob, load: Loader) => {
-      await load(JOB);
+      await load();
       return { ok: true };
     });
     const worker = await start();
@@ -65,8 +66,9 @@ describe('the photo worker', () => {
     await vi.waitFor(() => {
       expect(factory).toHaveBeenCalledWith({ wasmBinary: wasm });
     });
-    expect(scripts).toEqual([JOB.libheifUrl]);
-    expect(fetch).toHaveBeenCalledWith(JOB.wasmUrl);
+    expect(scripts).toEqual(['./libheif/libheif.js']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith('./libheif/libheif.wasm');
     worker.restore();
   });
 
@@ -75,7 +77,7 @@ describe('the photo worker', () => {
     let caught: unknown;
     decodePhoto.mockImplementation(async (_job: PhotoJob, load: Loader) => {
       try {
-        await load(JOB);
+        await load();
       } catch (error) {
         caught = error;
       }
