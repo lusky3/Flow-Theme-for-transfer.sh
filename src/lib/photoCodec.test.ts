@@ -43,8 +43,6 @@ const job = (over: Partial<PhotoJob> = {}): PhotoJob => ({
   bytes: fixture('lzw.tif'),
   maxPixels: 50_000_000,
   maxSide: 4096,
-  libheifUrl: 'libheif.js',
-  wasmUrl: 'libheif.wasm',
   ...over,
 });
 

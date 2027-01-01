@@ -43,7 +43,7 @@ afterEach(() => {
 const lastWorker = () => FakeWorker.all[FakeWorker.all.length - 1];
 
 describe('decodeInWorker', () => {
-  it('sends a copy of the bytes with relative library files, and stops the worker after the answer', async () => {
+  it('sends a copy of the bytes and no address, and stops the worker after the answer', async () => {
     const pending = decodeInWorker('heic', bytes, new AbortController().signal);
     const worker = lastWorker();
     const job = worker.posted?.job as Record<string, string | number | Uint8Array>;
@@ -51,8 +51,8 @@ describe('decodeInWorker', () => {
     expect(job.bytes).not.toBe(bytes);
     expect(Array.from(job.bytes as Uint8Array)).toEqual([1, 2, 3]);
     expect(worker.posted?.transfer).toHaveLength(1);
-    expect(String(job.libheifUrl)).toMatch(/\/libheif\/libheif\.js$/);
-    expect(String(job.wasmUrl)).toMatch(/\/libheif\/libheif\.wasm$/);
+    // the worker must not be told what script to load
+    expect(Object.keys(job).sort()).toEqual(['bytes', 'format', 'maxPixels', 'maxSide']);
     expect(job.maxPixels).toBe(50_000_000);
     const blob = new Blob(['x']);
     worker.say({ ok: true, blob, width: 4, height: 3 });

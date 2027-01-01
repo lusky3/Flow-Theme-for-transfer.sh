@@ -8,14 +8,6 @@ export interface DecodedPhoto {
   readonly height: number;
 }
 
-/**
- * The files of libheif-js sit in `scripts/libheif/`, the one folder the server hands out that holds
- * scripts. They are named relative to this file, so they follow the page under a path prefix, and
- * nothing is requested from another site.
- */
-const LIBHEIF_DIR = './libheif/';
-const libheifAsset = (name: string) => new URL(LIBHEIF_DIR + name, import.meta.url).href;
-
 function startWorker(): Worker {
   return new Worker(new URL('../workers/photo.worker.ts', import.meta.url));
 }
@@ -79,8 +71,6 @@ export function decodeInWorker(
       bytes: copy,
       maxPixels: pixelLimit(phone),
       maxSide: shownSide(phone),
-      libheifUrl: libheifAsset('libheif.js'),
-      wasmUrl: libheifAsset('libheif.wasm'),
     };
     worker.postMessage(job, [copy.buffer]);
   });
