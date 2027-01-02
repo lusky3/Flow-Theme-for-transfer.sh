@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:ci": "vitest run --coverage --reporter=junit --outputFile=test-results.xml",
+    "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=test-results.xml",
     "test:e2e": "node --test --test-concurrency=1 --test-timeout=90000 e2e/*.e2e.mjs",
     "test:automation": "node --test scripts/merge-gate.test.js",
     "test:pages": "cd docs && npm test",
